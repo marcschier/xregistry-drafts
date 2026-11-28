@@ -454,8 +454,8 @@ The channel's `head` carries the digest of these 1143 bytes. The `registry`
 descriptor selects the 790-byte Registry JSON Version document.
 The one `documents` entry associates Version `7` of `intro` in the view
 with its origin and its 36 bytes. The view and origin XIDs happen to match;
-they are interpreted in different Registry contexts. The `content` reference
-is where the reader retrieves the retained bytes. This manifest records no
+they are interpreted in different Registry contexts. The reader uses the
+`content` reference to retrieve the retained bytes. This manifest records no
 preparation history, so it has no `parent`.
 
 Consumers MUST verify the exact size and SHA-256 of every descriptor they
@@ -551,9 +551,9 @@ The `capture` classification describes how the selected state was obtained:
 - `live-observation` denotes source reads without a source-wide consistency
   guarantee.
 - `source-snapshot` is permitted only when the source guarantees that the
-  reads used one immutable captured state. For this claim, the producer MUST
-  retain its source identity and capture evidence in a provenance extension
-  under `requiredExtensions`.
+  reads used one immutable captured state. The producer MUST retain the
+  source identity and capture evidence in a provenance extension under
+  `requiredExtensions`.
 
 The classification does not weaken the output's immutability or internal
 completeness. A consumer requiring atomic source capture MUST reject
@@ -654,10 +654,10 @@ epoch accidentally authorizing a write to a recreated channel.
 
 A timeout does not tell the publisher whether its head update took effect.
 Before retrying a head update after a timeout, the publisher reads back the
-head and epoch and reconciles the result. A matching head can satisfy the publication
-objective without proving which request set it; a different head can reflect
-an intervening authorized update. This read-back applies to channel-head
-updates, not to the underlying API's document-write retry semantics.
+head and epoch and reconciles the result. A matching head can confirm the
+intended selection without showing which request set it. A different head
+can reflect an intervening authorized update. This read-back applies to
+channel-head updates, not to the underlying API's document-write retry semantics.
 
 ### Opening a Channel
 
@@ -738,7 +738,8 @@ again.
 
 The schema defines the `open` record with `format`, `scope`, `snapshot`,
 `registry`, `completeness`, OPTIONAL `channel` selection, and OPTIONAL
-constituent `sources` for [federated views](#federated-sources). Here
+constituent `sources` copied from the checked
+[composition record](#federated-sources). Here
 `format` is `xregistry-open/1`. The channel selection records its selected
 Registry access, Resource XID, and observed Meta epoch. Unlike a byte
 descriptor, its `reference` has `resource` instead
@@ -839,7 +840,7 @@ does not supply the publication context link for an unpinned live response.
 The extension does not change ordinary non-publication HTTP endpoints.
 
 A pin-aware consumer MUST obtain and validate the open record and manifest
-before claiming a pinned result. In an HTTP projection,
+before reporting that a result is pinned. In an HTTP projection,
 snapshot-specific API `self` and navigation URLs MUST be retrievable Core
 URLs. Checking the stored Registry descriptor verifies the captured JSON
 bytes, not the bytes of a projected API response. The projection still
@@ -885,9 +886,9 @@ descriptor representation is checked with that descriptor's digest.
 ### Offline Packages
 
 A byte-preserving offline export MUST include the manifest and all objects
-needed by its completeness claim. Captured bytes MUST NOT be rewritten
-when a package moves to another location. Publication readers MUST NOT fetch
-external objects during offline replay.
+needed for the manifest's completeness classification. Captured bytes
+MUST NOT be rewritten when a package moves to another location. Publication
+readers MUST NOT fetch external objects during offline replay.
 
 The portable byte bundle is a directory with `publication-package.json`.
 Its schema-defined `context` supplies the open record. `objects` is an array
@@ -904,14 +905,14 @@ enforce resolved containment, including symbolic links, and apply byte and
 traversal limits before reading.
 
 The `objects` array MUST cover the selected manifest, captured Registry
-JSON, associated documents, and extensions needed for its completeness
-claim. Parent manifests are not needed merely to read the selected snapshot.
+JSON, associated documents, and extensions needed for the manifest's
+completeness classification. Parent manifests are not needed merely to read
+the selected snapshot.
 
 The checked [sample bundle](samples/publication-package.json) consists of
 five files. It includes both HTTP and UA manifest examples over the same
 Registry JSON and document bytes. The local map does not replace the
-original references or claim that a local file implements either network
-binding.
+original references or provide either network binding.
 
 ```text
 bundle/
@@ -945,9 +946,9 @@ network read through the referenced Registry.
 
 The byte bundle provides direct offline publication access; it does not
 define another Federation native Registry layout. A bundle can accompany a
-directory mapping or OCI layout. Before claiming its Snapshot ID, native
-readers still need their own format and verified equivalence with the
-manifest. This extension adds no OCI role or Git directory-mapping field.
+directory mapping or OCI layout. Native readers still need their own format
+and verified equivalence with the manifest before reporting the same Snapshot
+ID. This extension adds no OCI role or Git directory-mapping field.
 A byte-bundle reader MUST NOT advertise unsupported native binding
 conformance.
 
@@ -1003,12 +1004,40 @@ binding to use the manifest and Registry descriptors directly.
 
 When several sources form a view, each selected immutable source context,
 the interpreted view model, and the exact composition policy MUST be captured
-to claim reproducible composition. The `sources` array records each source's
-snapshot and selected Registry access context. Policy and model records use
-checked extension descriptors. Their semantics MUST be supported by the
-producer or consumer that reconstructs the composition. A materialized
-producer-resolved snapshot can instead be consumed directly under its own
-complete Registry descriptor.
+to claim reproducible composition. The manifest MUST include a descriptor
+in `extensions` under `urn:xregistry:publication:composition:1`. It identifies
+an exact UTF-8 JSON Version document with the following fields, as defined
+by the `composition` definition in the [Publication schema](schemas/publication.json):
+
+| Field | Value |
+| --- | --- |
+| `format` | `xregistry-publication-composition/1`. |
+| `sources` | Nonempty array of entries with `registry`, the selected Registry access context, and `snapshot`, the exact selected manifest descriptor. The access context need not be the Registry that stores the manifest. |
+| `policy` | Descriptor for the exact composition policy, including mappings and precedence. |
+| `model` | Descriptor for the interpreted view model, including or pinning any model includes needed for interpretation. |
+
+The composition record is authoritative. The recorded policy identifies its
+inputs in `sources` and defines their precedence; array order does not
+imply precedence. The producer MUST NOT include
+`sources` in an open record unless the manifest has this composition
+extension. If repeated, the array MUST match the checked record entry for
+entry in the same order. Compare Registry access contexts and snapshot
+references under [Reference Comparison](#reference-comparison), and compare
+snapshot sizes and digests exactly.
+
+Before reconstructing, a reader MUST verify the manifest and the composition
+descriptor, reject a mismatch in repeated `sources`, and use the checked
+record rather than the open record as its source list. It MUST verify the
+policy and model bytes and verify each selected source snapshot before using
+it. The reader MUST support the recorded policy and model semantics; this
+extension does not define a common policy language. An open record listing
+source pins does not by itself establish reproducible composition.
+
+A materialized producer-resolved snapshot can instead be read through its
+own complete Registry descriptor. For such a snapshot, the producer MUST NOT
+list the composition extension in `requiredExtensions`. A reader using
+only the materialized view need not interpret the composition record or
+use a repeated `sources` list.
 
 Independently pinned sources do not establish one simultaneous capture.
 Federation precedence selects whole Resources, not compatible Versions or
@@ -1070,8 +1099,6 @@ result. Raw exact retrieval remains distinct from validated consumption.
 
 ## Workflows and Lifecycle
 
-The rules above combine into the following workflows:
-
 - **Automated conversion.** Reuse unchanged Versions, store changed Versions,
   capture the complete set, then conditionally advance one head. An attempt
   that fails before advancement does not update the head.
@@ -1092,8 +1119,8 @@ The rules above combine into the following workflows:
 - **Replay.** Open an exact manifest descriptor without consulting a channel.
   Missing or corrupt content fails and never refreshes automatically.
 - **Export and offline use.** Retain the checked manifest, Registry graph and
-  necessary bytes. Missing domain closure prevents a claim to satisfy the
-  requested domain closure profile.
+  necessary bytes. Without domain closure, the export cannot satisfy the
+  requested profile.
 
 The adapter MUST protect the bytes reachable from current channel heads and
 retained snapshots against overwrite and ordinary deletion. Snapshot
@@ -1130,7 +1157,7 @@ format validation, byte integrity, shared snapshots, conditional updates,
 stale and rollback epochs, and deletion non-reuse. They do not implement a Core
 server, full Core graph validator, or native package binding, and they do not
 prove storage durability. Adapter and cross-binding integration checks are
-needed before claiming writable or deployed support.
+needed to substantiate write support or conformance in a deployment.
 
 Automatic merging, rebasing, and write-through federation are outside this
 extension. It also does not define global document IDs, signature formats

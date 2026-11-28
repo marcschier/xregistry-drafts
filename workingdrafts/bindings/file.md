@@ -94,7 +94,7 @@ checks the complete declared graph. For local OCI output, use the
 [OCI generation and reading commands](oci.md#generate-and-read-a-layout)
 with `layout: "oci-layout"` and the chosen reference.
 
-The [shared example instructions](../README.md#generating-and-reading-examples)
+The [shared example instructions](../federation/samples/README.md#generating-and-reading-examples)
 list the other examples, dependencies, and Linux path equivalents.
 
 ## Advertisement and File URI
@@ -358,8 +358,8 @@ declared layout. This applies to both linked and offline-complete snapshots.
 A consumer MUST implement that layout's metadata/document semantics
 and all applicable containment and consistency rules. A consumer MUST
 identify which layouts it implements. Support for one does not imply the
-other. An offline-complete claim also requires the selected layout's
-offline content closure.
+other. An offline-complete snapshot also has to satisfy the selected
+layout's offline content closure rules.
 
 The [document helper](tools/mapping_examples.py) implements only
 `document-tree`. `file_root(profile, boundary)` parses and checks a local

@@ -139,7 +139,7 @@ and digest values describe those exact bytes. If you change the document,
 recalculate its size and digest in the Version descriptor.
 
 To generate this project instead, select `walkthrough` from the
-[shared examples](../README.md#generating-and-reading-examples):
+[shared examples](../federation/samples/README.md#generating-and-reading-examples):
 
 ```text
 python -B -m workingdrafts.federation.tools.generate_examples file --example walkthrough --output D:\temp\xregistry-walkthrough
@@ -773,7 +773,8 @@ A relative URI MUST have an explicit absolute `base` on this descriptor.
 Neither the containing file, catalog URL, Git repository URL nor `source.uri`
 is an implicit base.
 
-Known integrity is recorded in OPTIONAL paired `size` and `sha256` fields.
+The OPTIONAL `size` and `sha256` fields record the external document's byte
+count and digest as a pair.
 If those fields are present and a consumer retrieves the content, it MUST
 check both. An external locator does not create a metadata alias.
 
@@ -814,7 +815,7 @@ Each followed external reference requires one read of its file.
 If a configured limit prevents a consumer from reading the complete index
 or the records needed for its request, the consumer MUST return
 `limit_exceeded`. It MUST NOT return the subset already read as a complete
-collection or use that subset to claim a unique match. The inline nesting
+collection or use that subset to report a unique match. The inline nesting
 depth within one file and the cumulative number of decoded metadata objects
 are such limits, in addition to file count and byte limits.
 
@@ -877,7 +878,7 @@ requests use exactly the requested Version ID. A snapshot revision, index
 position or highest Version string MUST NOT override the Core default.
 
 The `portable` example in the [shared source](../federation/samples/examples.json)
-exercises the following alias boundary. These are operation outcomes, not
+shows what each operation returns for an alias. These results are not
 additional stored records:
 
 | Request to an alias | Result |
@@ -903,7 +904,7 @@ contain external-only domain documents. Captured resolved model material MUST
 permit offline interpretation in both classes.
 
 The shared [snapshot classes](../federation/spec.md#snapshots-and-completeness)
-describe these completeness claims independently of selective retrieval.
+distinguish snapshot completeness from the files visited by a selective read.
 
 The value `scope: "/"` covers the modeled Registry. Completeness and
 integrity checks cover files reached through the mapping's references,
@@ -923,8 +924,8 @@ copying every Registry mentioned by a catalog or following links inside
 domain documents.
 
 A full-graph validator is OPTIONAL and checks every referenced object.
-A selective read validates only its visited path and MUST NOT claim an
-independent audit of unvisited graph closure.
+A selective read validates only its visited path. The consumer MUST NOT
+report that read as an independent audit of unvisited graph closure.
 
 Consumers MUST verify the length and SHA-256 of every internally referenced
 file they open before parsing or returning its bytes. An inline object has
@@ -1022,7 +1023,7 @@ python -B -m workingdrafts.bindings.tools.mapping_examples entity D:\temp\xregis
 python -B -m workingdrafts.bindings.tools.mapping_examples document D:\temp\xregistry-portable /documents/main/assets/item/versions/v1
 ```
 
-The [shared instructions](../README.md#generating-and-reading-examples) list
+The [shared instructions](../federation/samples/README.md#generating-and-reading-examples) list
 prerequisites, the other named examples and equivalent Linux paths. The
 [mapping walkthrough tests](tools/test_mapping_examples.py) show
 how metadata can be added around existing project files without moving or
@@ -1089,8 +1090,8 @@ The filesystem example detects ordinary concurrent modification and rejects
 static symlinks and reparse points. It does not protect against a hostile
 process changing paths during lookup. That environment requires OS
 handle-relative, no-follow traversal or a private immutable snapshot, as
-described by the File binding. The example therefore does not claim
-production resolver conformance.
+described by the File binding. The example does not demonstrate conformance
+for a production resolver.
 
 ## References
 
