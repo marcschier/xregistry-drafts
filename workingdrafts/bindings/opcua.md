@@ -4,6 +4,7 @@
 <!-- words: baseobjecttype federationdeploymenttype getlimits inspectstage inspecttarget nextoffset stageid targetxid -->
 
 <!-- words: xregistry addressspace browsename browsenames browsepath -->
+<!-- words: modeluri publicationdate REQUIREDMODEL -->
 <!-- words: browsepaths nodeid nodeids nodeclass typedefinition opc ua -->
 <!-- words: filetransfer versionid versionids groupid resourceid registryid -->
 <!-- words: xid xids epoch labels createdat modifiedat defaultversionid -->
