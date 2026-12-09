@@ -820,6 +820,28 @@ class TestSchemaGenerator:
         path = domain_dir / 'schemas' / 'openapi.json'
         assert schema == json.loads(path.read_text(encoding='utf-8')), f'{path} is out of date'
 
+    @pytest.mark.parametrize('domain', ['message', 'endpoint', 'cloudevents'])
+    @pytest.mark.parametrize('dialect', ['json-schema', 'openapi'])
+    @pytest.mark.parametrize('protocol', ['MQTT/3.1.1', 'MQTT/5.0'])
+    def test_published_mqtt_message_qos(self, tools_dir, domain, dialect, protocol):
+        schemas = tools_dir.parent / domain / 'schemas'
+        if dialect == 'openapi':
+            document = json.loads((schemas / 'openapi.json').read_text(encoding='utf-8'))
+            validator = OAS30Validator({**document, '$ref': '#/components/schemas/message'})
+        else:
+            document = json.loads((schemas / 'document-schema.json').read_text(encoding='utf-8'))
+            validator = jsonschema.Draft7Validator({
+                **document, '$ref': '#/definitions/messagegroup-schema/message',
+            })
+
+        message = {'protocol': protocol, 'protocoloptions': {}}
+        validator.validate(message)
+        for qos in (0, 1, 2):
+            validator.validate({**message, 'protocoloptions': {'qos': qos}})
+        for qos in (-1, 3, 1.5, '1', True, None):
+            options = {'qos': qos}
+            assert not validator.is_valid({**message, 'protocoloptions': options}), repr(qos)
+
     @pytest.fixture
     def model_validation(self, tools_dir):
         spec = importlib.util.spec_from_file_location(

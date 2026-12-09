@@ -4737,6 +4737,12 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ],
                         "description": "MQTT QoS level"
                       },
                       "retain": {
@@ -4769,6 +4775,12 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ],
                         "description": "MQTT QoS level"
                       },
                       "retain": {
@@ -6362,6 +6374,12 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ],
                         "description": "MQTT QoS level"
                       },
                       "retain": {
@@ -6394,6 +6412,12 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2
+                        ],
                         "description": "MQTT QoS level"
                       },
                       "retain": {
@@ -9650,6 +9674,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -9723,6 +9754,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -11658,6 +11696,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -11726,6 +11771,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -13347,6 +13399,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -13420,6 +13479,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -15355,6 +15421,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -15423,6 +15496,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -17075,6 +17155,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -17148,6 +17235,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -19083,6 +19177,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -19151,6 +19252,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -20741,6 +20849,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -20814,6 +20929,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -22692,6 +22814,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -22760,6 +22889,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -24355,6 +24491,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -24428,6 +24571,13 @@
                     "properties": {
                       "qos": {
                         "type": "integer",
+                        "minimum": 0,
+                        "enum": [
+                          0,
+                          1,
+                          2,
+                          null
+                        ],
                         "description": "MQTT QoS level",
                         "nullable": true
                       },
@@ -26306,6 +26456,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },
@@ -26374,6 +26531,13 @@
                         "properties": {
                           "qos": {
                             "type": "integer",
+                            "minimum": 0,
+                            "enum": [
+                              0,
+                              1,
+                              2,
+                              null
+                            ],
                             "description": "MQTT QoS level",
                             "nullable": true
                           },

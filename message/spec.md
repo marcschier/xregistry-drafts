@@ -1302,7 +1302,7 @@ indicate whether the property is supported for the respective MQTT version.
 
 | Property                   | Type          | MQTT 3.1.1 | MQTT 5.0 | Description                      |
 | -------------------------- | ------------- | ---------- | -------- | -------------------------------- |
-| `qos`                      | `integer`     | yes        | yes      | Quality of Service level         |
+| `qos`                      | `uinteger`    | yes        | yes      | Quality of Service level         |
 | `retain`                   | `boolean`     | yes        | yes      | Retain flag                      |
 | `topic_name`               | `uritemplate` | yes        | yes      | Topic name                       |
 | `payload_format_indicator` | `integer`     | no         | yes      | Payload format indicator         |
@@ -1312,6 +1312,8 @@ indicate whether the property is supported for the respective MQTT version.
 | `correlation_data_binary`  | `binary`      | no         | yes      | Binary correlation data         |
 | `content_type`             | `uritemplate` | no         | yes      | MIME content type of the payload |
 | `user_properties`          | `array`       | no         | yes      | User properties                  |
+
+If present, `qos` MUST be `0`, `1`, or `2`.
 
 The `correlation_data` and `correlation_data_binary` properties are mutually
 exclusive and MUST NOT be present at the same time.
