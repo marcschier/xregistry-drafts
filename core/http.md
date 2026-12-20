@@ -365,15 +365,18 @@ A successful response MUST return the same response as a `GET` to the entity
 (or entities) processed, showing their current representation in the same
 format (`$details` variant or not) as the request, with the
 following exceptions:
-- For a write to a single domain-specific document, the response MUST follow
-  the [document write rules](#serializing-resource-domain-specific-documents).
 - In the `POST` case, or a `PATCH` directed to an xRegistry collection, the
   result MUST contain only the entities processed, not the entire Registry
   collection.
-- In the `PUT` or `PATCH` cases that are directed to a single entity, for a
-  newly created entity, the HTTP status MUST be `201 Created`, and it MUST
-  include an HTTP `Location` header with a URL to the newly created entity.
-  Note that this URL MUST be the same as the `self` attribute of that entity.
+- For a `PUT` or `PATCH` directed at a single entity that creates the entity,
+  the HTTP status MUST be `201 Created` and `Location` MUST contain the
+  entity's `self` URL. The same rules apply to a `POST` to a Resource's
+  domain-specific document URL that creates a Version, with the Version's
+  `self` URL in `Location`.
+- On a write to a Resource or Version's domain-specific document URL, if the
+  document is stored externally, the response body MUST be empty. Both
+  `xRegistry-<RESOURCE>url` and `xRegistry-documenturl` MUST contain the
+  external document URI.
 - In the `PUT` or `PATCH` cases directed at a single Resource or Version, if
   a new Version was created, the response MUST include a `Content-Location`
   HTTP header to the newly created Version entity, and it MUST be the same as
@@ -1624,21 +1627,10 @@ type is defined to support domain-specific documents (i.e.
 [`hasdocument`](./model.md#groupsstringresourcesstringhasdocument)
 is set to `true`).
 
-When an HTTP request or response carries the raw domain-specific document of
-a Resource or Version (without `$details`), the HTTP body MUST contain the
-exact bytes of that document. If the document is empty, the body MUST be empty
-(zero length).
-
-For a successful write to the document URL (`PUT` of a Resource or Version,
-or `POST` to a Resource to write a Version):
-
-- On creation, the server MUST return `201 Created` with the created entity's
-  `xRegistry-self` URL in `Location`.
-- On update, the server MUST return `200 OK` without `Location`.
-- If the document is stored locally, the body MUST contain its bytes. If it
-  is stored externally, the body MUST be empty and both
-  `xRegistry-<RESOURCE>url` and `xRegistry-documenturl` MUST contain the
-  external document URI.
+When a request or response carries a Resource or Version's domain-specific
+document in the document view (without `$details`), the HTTP body MUST be
+the exact bytes of that document. If the document is empty, then the HTTP
+body MUST be empty (zero length).
 
 In this serialization mode, it might be useful for clients to also interact
 with some of the Resource's xRegistry metadata. To support this, some of the
@@ -1751,6 +1743,8 @@ Where:
 - The `xid` URI references the Resource, not the default Version.
 - The `versionsurl` and `versionscount` Collection attributes are included,
   but not the `versions` collection itself.
+- The `Location` header only appears in response to a create operation and
+  MUST be the same as the `self` URL.
 - The `Content-Location` header MAY appear, and if present, MUST reference
   the "default" Version.
 - `Content-Disposition` SHOULD be present and, if present, MUST carry the
@@ -2453,15 +2447,18 @@ Content-Disposition: attachment; filename="blobcreated"
 { ... "Blob Created" schema document excluded for brevity ... }
 ```
 
-Create an externally stored Version (other response headers omitted):
+Create a Version by reference rather than sending document bytes (other
+response headers omitted):
 
 ```yaml
 POST /schemagroups/blobservice/schemas/blobcreated
+Content-Length: 0
 xRegistry-schemaurl: https://example.net/schemas/blobcreated-3.json
 ```
 
 ```yaml
 HTTP/1.1 201 Created
+Content-Length: 0
 Location: https://example.com/schemagroups/blobservice/schemas/blobcreated/versions/3
 xRegistry-self: https://example.com/schemagroups/blobservice/schemas/blobcreated/versions/3
 xRegistry-schemaurl: https://example.net/schemas/blobcreated-3.json
