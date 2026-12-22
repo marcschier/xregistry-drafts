@@ -7098,7 +7098,7 @@
                   },
                   "version": {
                     "type": "string",
-                    "format": "uri-reference"
+                    "description": "Exact manifest Version XID in the Registry selected by head.reference.registry."
                   }
                 },
                 "required": [
@@ -7304,7 +7304,7 @@
                       },
                       "version": {
                         "type": "string",
-                        "format": "uri-reference"
+                        "description": "Exact manifest Version XID in the Registry selected by head.reference.registry."
                       }
                     },
                     "required": [
@@ -7526,7 +7526,7 @@
                       },
                       "version": {
                         "type": "string",
-                        "format": "uri-reference"
+                        "description": "Exact manifest Version XID in the Registry selected by head.reference.registry."
                       }
                     },
                     "required": [

@@ -5,9 +5,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import runpy
 import shutil
 import socket
 
+from jsonpointer import resolve_pointer
 import jsonschema
 import pytest
 
@@ -20,6 +23,8 @@ from workingdrafts.publication.tools.publication_examples import (
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "samples"
+STABLE = "/publications/team/channels/stable"
+PREVIEW = "/publications/team/channels/preview"
 
 
 @pytest.fixture
@@ -50,11 +55,51 @@ def test_checked_authored_bytes_and_context(publication):
     validate("channel", json.loads((SAMPLES / "channel.json").read_text(encoding="utf-8")))
 
 
+def test_captured_core_document_view(publication):
+    context, objects = publication
+    capture = json.loads(checked_bytes(context["registry"], objects.read))
+    validators = runpy.run_path(str(ROOT.parents[1] / "tools" / "validate-models.py"))
+    schema = validators["load_json"](validators["SCHEMA_PATH"])
+    validators["source_validator"](schema).validate(capture["modelsource"])
+    validators["expanded_validator"](schema).validate(capture["model"])
+    model = capture["model"]
+    group_model = model["groups"]["sets"]
+    resource_model = group_model["resources"]["documents"]
+    group = capture["sets"]["manual"]
+    resource = group["documents"]["intro"]
+    meta = resource["meta"]
+    version = resource["versions"][meta["defaultversionid"]]
+    assert capture["specversion"] == model["attributes"]["specversion"]["default"]
+    assert resource_model["singular"] == "file"
+    assert {"file", "fileurl", "filebase64", "documenturl"} <= resource_model["attributes"].keys()
+    assert {"sets", "setsurl", "setscount"} <= model["attributes"].keys()
+    assert {"documents", "documentsurl", "documentscount"} <= group_model["attributes"].keys()
+    assert "versionid" not in resource and "documenturl" not in version
+    assert version["isdefault"] and version["xid"] == open_context(
+        context, objects.read,
+    )["documents"][0]["viewVersion"]
+    for entity, attributes in (
+        (capture, model["attributes"]), (group, group_model["attributes"]),
+        (resource, resource_model["resourceattributes"]),
+        (meta, resource_model["metaattributes"]), (version, resource_model["attributes"]),
+    ):
+        assert {key for key, item in attributes.items() if item.get("required")} <= entity.keys()
+        assert resolve_pointer(capture, entity["self"][1:]) is entity
+        assert entity["self"] == ("#" if entity["xid"] == "/" else "#" + entity["xid"])
+    for owner, key, target in (
+        (capture, "setsurl", capture["sets"]), (group, "documentsurl", group["documents"]),
+        (resource, "metaurl", meta), (resource, "versionsurl", resource["versions"]),
+        (meta, "defaultversionurl", version),
+    ):
+        assert resolve_pointer(capture, owner[key][1:]) is target
+
+
 def test_channel_rejects_malformed_scope_uri():
     channel = json.loads((SAMPLES / "channel.json").read_text(encoding="utf-8"))
     channel["scope"] = "https://example.test/invalid scope"
-    with pytest.raises(jsonschema.ValidationError, match="is not a 'uri'"):
+    with pytest.raises(PublicationError, match="is not a 'uri'") as caught:
         validate("channel", channel)
+    assert caught.value.code == "invalid_package"
 
 
 @pytest.fixture
@@ -156,7 +201,7 @@ def test_materialized_view_does_not_interpret_composition_record(composed_public
     assert open_context(context, objects.read) == manifest
     with pytest.raises(PublicationError) as error:
         check_composition(context, objects.read)
-    assert error.value.code == "invalid_package"
+    assert error.value.code == "unsupported_version"
 
 
 def test_open_sources_cannot_substitute_for_composition_record(publication):
@@ -188,12 +233,28 @@ def test_corrupt_or_unavailable_content_fails(publication, mutation):
 
 @pytest.mark.parametrize("field,value", [
     ("scope", "urn:another:scope"),
+    ("scope", "URN:example:manual-publication"),
+    ("completeness", "linked"),
 ])
 def test_context_cannot_claim_a_different_manifest_state(publication, field, value):
     context, objects = publication
     context[field] = value
-    with pytest.raises(PublicationError, match=field):
+    with pytest.raises(PublicationError, match=field) as caught:
         open_context(context, objects.read)
+    assert caught.value.code == "inconsistent_snapshot"
+
+
+def test_channel_scope_is_checked_on_open_not_inferred_from_replay(publication):
+    context, objects = publication
+    channels = Channels()
+    equivalent = json.loads(r'"urn:example:manual\u002dpublication"')
+    channels.create(STABLE, equivalent, context["snapshot"], objects.read)
+    assert channels.open(STABLE, objects.read)["scope"] == context["scope"]
+    channels.records[STABLE]["scope"] = "urn:example:%6Danual-publication"
+    with pytest.raises(PublicationError) as caught:
+        channels.open(STABLE, objects.read)
+    assert caught.value.code == "inconsistent_snapshot"
+    assert open_context(context, objects.read)["scope"] == context["scope"]
 
 
 def test_rehashed_invalid_graph_fails(publication):
@@ -210,15 +271,73 @@ def test_rehashed_invalid_graph_fails(publication):
     assert caught.value.code == "invalid_package"
 
 
-def test_unsupported_required_extension_fails(publication):
+@pytest.mark.parametrize("declared,code", [(False, "invalid_package"), (True, "unsupported_operation")])
+def test_unsupported_required_extension_fails(publication, declared, code):
     context, objects = publication
     pin = context["snapshot"]
     manifest = json.loads(objects.read(pin["reference"]))
     manifest["requiredExtensions"] = ["urn:example:unknown-closure"]
+    if declared:
+        manifest["extensions"] = {"urn:example:unknown-closure": context["registry"]}
     new_pin = replace(objects, pin, manifest)
     with pytest.raises(PublicationError) as caught:
         check_snapshot(new_pin, objects.read)
+    assert caught.value.code == code
+
+
+@pytest.mark.parametrize("capture", ["assembled", "live-observation"])
+def test_atomic_capture_is_an_additional_requirement(publication, capture):
+    context, objects = publication
+    manifest = json.loads(objects.read(context["snapshot"]["reference"]))
+    context["snapshot"] = replace(objects, context["snapshot"], {**manifest, "capture": capture})
+    assert open_context(context, objects.read)["capture"] == capture
+    with pytest.raises(PublicationError) as caught:
+        open_context(context, objects.read, require_atomic=True)
     assert caught.value.code == "unsupported_operation"
+
+
+@pytest.mark.parametrize("change,code", [
+    ("no marker", "invalid_package"), ("no descriptor", "invalid_package"),
+    ("unsupported", "unsupported_operation"), ("absent bytes", "unavailable"),
+    ("corrupt", "integrity_error"), ("malformed", "invalid_package"),
+    ("mixed", "inconsistent_snapshot"), ("valid", None),
+])
+def test_every_source_snapshot_reader_checks_provenance(publication, change, code):
+    context, objects = publication
+    manifest = json.loads(objects.read(context["snapshot"]["reference"]))
+    uri = "urn:example:provenance"
+    proof = deepcopy(context["registry"])
+    proof["reference"]["version"] = "/publications/team/objects/provenance/versions/content"
+    evidence = {"source": "urn:example:source", "state": "other" if change == "mixed" else "S12"}
+    proof = replace(objects, proof, {} if change == "malformed" else evidence)
+    manifest["capture"] = "source-snapshot"
+    if change != "no marker":
+        manifest["requiredExtensions"] = [uri]
+    if change != "no descriptor":
+        manifest["extensions"] = {uri: proof}
+    if change == "absent bytes":
+        objects.remove(proof["reference"])
+    elif change == "corrupt":
+        objects.put(proof["reference"], b"{}")
+    context["snapshot"] = replace(objects, context["snapshot"], manifest)
+    verified = []
+
+    def verify(raw, selected):
+        verified.append(selected)
+        observed = json.loads(raw)
+        if observed.keys() != {"source", "state"}:
+            raise PublicationError("invalid_package", "Malformed example proof")
+        if observed != {"source": "urn:example:source", "state": "S12"}:
+            raise PublicationError("inconsistent_snapshot", "Unexpected source state")
+
+    profiles = {} if change == "unsupported" else {uri: verify}
+    if code is None:
+        assert open_context(context, objects.read, evidence_profiles=profiles) == manifest
+    else:
+        with pytest.raises(PublicationError) as caught:
+            open_context(context, objects.read, evidence_profiles=profiles)
+        assert caught.value.code == code
+    assert verified == ([manifest] if change in ("valid", "malformed", "mixed") else [])
 
 
 def test_fork_promotion_rollback_and_stale_writer(publication):
@@ -228,18 +347,18 @@ def test_fork_promotion_rollback_and_stale_writer(publication):
     manifest["parent"] = deepcopy(first)
     second = replace(objects, first, manifest)
     channels = Channels()
-    channels.create("stable", context["scope"], first, objects.read)
-    channels.create("preview", context["scope"], first, objects.read)
-    channels.move("preview", 1, second, objects.read)
-    assert channels.records["stable"]["head"] == first
-    channels.move("stable", 1, second, objects.read)
+    channels.create(STABLE, context["scope"], first, objects.read)
+    channels.create(PREVIEW, context["scope"], first, objects.read)
+    channels.move(PREVIEW, 1, second, objects.read)
+    assert channels.records[STABLE]["head"] == first
+    channels.move(STABLE, 1, second, objects.read)
     with pytest.raises(PublicationError) as caught:
-        channels.move("stable", 1, first, objects.read)
+        channels.move(STABLE, 1, first, objects.read)
     assert caught.value.code == "mismatched_epoch"
-    assert channels.records["stable"]["head"] == second
-    reader = deepcopy(channels.records["stable"]["head"])
-    channels.move("stable", 2, first, objects.read)
-    assert channels.records["stable"] == {"scope": context["scope"], "head": first, "epoch": 3}
+    assert channels.records[STABLE]["head"] == second
+    reader = deepcopy(channels.records[STABLE]["head"])
+    channels.move(STABLE, 2, first, objects.read)
+    assert channels.records[STABLE] == {"scope": context["scope"], "head": first, "epoch": 3}
     assert check_snapshot(reader, objects.read)["parent"] == first
     assert check_snapshot(first, objects.read)["documents"] == manifest["documents"]
 
@@ -254,13 +373,13 @@ def test_wrong_scope_head_preserves_channel(publication):
     context, objects = publication
     channels = Channels()
     pin = context["snapshot"]
-    channels.create("stable", context["scope"], pin, objects.read)
+    channels.create(STABLE, context["scope"], pin, objects.read)
     manifest = json.loads(objects.read(pin["reference"]))
     manifest["scope"] = "urn:another:scope"
     other = replace(objects, pin, manifest)
     before = deepcopy(channels.records)
     with pytest.raises(PublicationError, match="head: manifest scope differs") as caught:
-        channels.move("stable", 1, other, objects.read)
+        channels.move(STABLE, 1, other, objects.read)
     assert caught.value.code == "invalid_attribute"
     assert channels.records == before
 
@@ -269,10 +388,10 @@ def test_missing_expected_epoch_is_not_a_stale_epoch(publication):
     context, objects = publication
     channels = Channels()
     pin = context["snapshot"]
-    channels.create("stable", context["scope"], pin, objects.read)
+    channels.create(STABLE, context["scope"], pin, objects.read)
     before = deepcopy(channels.records)
     with pytest.raises(PublicationError, match="epoch: expected Meta epoch") as caught:
-        channels.move("stable", None, pin, lambda _: pytest.fail("Unconditional update read content"))
+        channels.move(STABLE, None, pin, lambda _: pytest.fail("Unconditional update read content"))
     assert caught.value.code == "invalid_attribute"
     assert channels.records == before
 
@@ -288,6 +407,46 @@ def test_supplied_channel_provenance_does_not_redirect_open(publication):
         return objects.read(reference)
 
     assert open_context(context, read_retained_document) == expected
+
+
+def test_remote_head_uses_selected_model_and_exact_version(publication):
+    context, source = publication
+    head = context["snapshot"]
+    raw = source.read(head["reference"])
+    remote = {"binding": "http", "endpoint": "https://remote.example.test"}
+    head["reference"]["registry"] = remote
+    head["reference"]["version"] = head["reference"]["version"].replace("/publications/", "/remote/")
+    declared = json.loads((ROOT / "model.json").read_bytes())["groups"]["publications"]
+    remote_model = {"groups": {"remote": declared}}
+    local_model = {"groups": {
+        "publications": declared, "sets": {"resources": {"documents": {"singular": "file"}}},
+    }}
+    objects = VersionDocuments(resolve_model=lambda access: remote_model if access == remote else local_model)
+    objects.objects.update(source.objects)
+    objects.put(head["reference"], raw)
+    channels = Channels()
+    channels.create(STABLE, context["scope"], head, objects.read)
+    assert channels.open(STABLE, objects.read) == json.loads(raw)
+    remote_model["groups"].clear()
+    with pytest.raises(PublicationError) as caught:
+        channels.open(STABLE, objects.read)
+    assert caught.value.code == "invalid_package"
+
+
+def test_mqtt_access_requires_selected_topic_base_and_verifies_raw_bytes(publication):
+    context, documents = publication
+    pin = deepcopy(context["snapshot"])
+    raw = documents.read(pin["reference"])
+    pin["reference"]["registry"] = {
+        "binding": "mqtt", "endpoint": "mqtts://broker.example.test",
+        "parameters": {"topicbase": "registries/manual"},
+    }
+    documents.put(pin["reference"], raw)
+    assert checked_bytes(pin, documents.read) == raw
+    del pin["reference"]["registry"]["parameters"]
+    with pytest.raises(PublicationError) as caught:
+        checked_bytes(pin, lambda _: pytest.fail("No topic base"))
+    assert caught.value.code == "invalid_package"
 
 
 @pytest.mark.parametrize("binding", ["http", "opcua"])
@@ -338,8 +497,9 @@ def test_rejects_non_version_or_url_only_reference(publication, change):
         pin["url"] = "https://content.example.test/manifest.json"
     else:
         pin["reference"]["registry"]["endpoint"] = "https://user:secret@example.test"
-    with pytest.raises(jsonschema.ValidationError):
+    with pytest.raises(PublicationError) as caught:
         checked_bytes(pin, documents.read)
+    assert caught.value.code == "invalid_package"
 
 
 @pytest.mark.parametrize("access,code", [
@@ -384,14 +544,14 @@ def test_wrong_registry_never_falls_back(publication):
 def test_policy_denial_preserves_head(publication):
     context, documents = publication
     channels = Channels()
-    channels.create("stable", context["scope"], context["snapshot"], documents.read)
+    channels.create(STABLE, context["scope"], context["snapshot"], documents.read)
     before = deepcopy(channels.records)
 
     def denied(reference):
         raise PublicationError("policy_denied", reference["version"])
 
     with pytest.raises(PublicationError) as caught:
-        channels.move("stable", 1, context["snapshot"], denied)
+        channels.move(STABLE, 1, context["snapshot"], denied)
     assert caught.value.code == "policy_denied"
     assert channels.records == before
 
@@ -399,14 +559,14 @@ def test_policy_denial_preserves_head(publication):
 def test_missing_prepared_content_preserves_head(publication):
     context, documents = publication
     channels = Channels()
-    channels.create("stable", context["scope"], context["snapshot"], documents.read)
+    channels.create(STABLE, context["scope"], context["snapshot"], documents.read)
     before = deepcopy(channels.records)
     manifest = json.loads(documents.read(context["snapshot"]["reference"]))
     manifest["parent"] = context["snapshot"]
     second = replace(documents, context["snapshot"], manifest)
     documents.remove(manifest["documents"][0]["content"]["reference"])
     with pytest.raises(PublicationError) as caught:
-        channels.move("stable", 1, second, documents.read)
+        channels.move(STABLE, 1, second, documents.read)
     assert caught.value.code == "unavailable"
     assert channels.records == before
 
@@ -450,7 +610,7 @@ def test_wrong_case_view_version_does_not_match_the_captured_registry(publicatio
 def test_channel_rejects_case_collisions_in_captured_siblings(publication, level, has_document):
     context, documents = publication
     channels = Channels()
-    channels.create("stable", context["scope"], context["snapshot"], documents.read)
+    channels.create(STABLE, context["scope"], context["snapshot"], documents.read)
     before = deepcopy(channels.records)
     manifest = json.loads(documents.read(context["snapshot"]["reference"]))
     registry_pin = manifest["registry"]
@@ -464,7 +624,7 @@ def test_channel_rejects_case_collisions_in_captured_siblings(publication, level
     else:
         other_id = "INTRO" if level == "Resource" else "intro"
         other = {
-            "documentid": other_id,
+            "fileid": other_id,
             "meta": {"defaultversionid": "8"},
             "versions": {"8": {"versionid": "8"}},
         }
@@ -483,7 +643,7 @@ def test_channel_rejects_case_collisions_in_captured_siblings(publication, level
     manifest["registry"] = replace(documents, registry_pin, registry)
     pin = replace(documents, context["snapshot"], manifest)
     with pytest.raises(PublicationError, match=f"duplicate {level} ID") as caught:
-        channels.move("stable", 1, pin, documents.read)
+        channels.move(STABLE, 1, pin, documents.read)
     assert caught.value.code == "invalid_package"
     assert channels.records == before
 
@@ -527,8 +687,9 @@ def test_reference_comparison_preserves_id_case(publication, id_index):
     with pytest.raises(PublicationError) as caught:
         documents.read(different)
     assert caught.value.code == "unavailable"
-    with pytest.raises(jsonschema.ValidationError):
+    with pytest.raises(PublicationError) as caught:
         reference_key({**first, "version": first["version"] + "/extra"})
+    assert caught.value.code == "invalid_package"
 
 
 def test_open_context_compares_decoded_registry_reference(publication):
@@ -634,8 +795,9 @@ def test_package_does_not_substitute_wrong_case_snapshot_reference(package_dir):
 @pytest.mark.parametrize("path", ["../intro.txt", "/intro.txt", "a\\intro.txt", "%2e%2e/intro.txt"])
 def test_package_rejects_unsafe_paths(package_dir, path):
     edit_package(package_dir, lambda p: p["objects"][0].update(path=path))
-    with pytest.raises(jsonschema.ValidationError):
+    with pytest.raises(PublicationError) as caught:
         open_package(package_dir)
+    assert caught.value.code == "invalid_package"
 
 
 def test_package_rejects_case_aliases_on_case_insensitive_host(package_dir):
@@ -679,12 +841,17 @@ def test_package_enforces_byte_and_object_limits(package_dir):
 def test_deleted_channel_identity_cannot_be_reused(publication):
     context, documents = publication
     channels = Channels()
-    channels.create("stable", context["scope"], context["snapshot"], documents.read)
-    channels.delete("stable", 1)
+    channels.create(STABLE, context["scope"], context["snapshot"], documents.read)
+    channels.delete(STABLE, 1)
     with pytest.raises(PublicationError) as caught:
-        channels.create("stable", context["scope"], context["snapshot"], documents.read)
+        channels.create(STABLE.replace("team", "%74eam"), context["scope"], context["snapshot"], documents.read)
     assert caught.value.code == "conflict"
     assert channels.records == {}
+    other = "/publications/docs/channels/stable"
+    channels.create(other, context["scope"], context["snapshot"], documents.read)
+    assert channels.open(other, documents.read)["scope"] == context["scope"]
+    with pytest.raises(PublicationError, match="XID"):
+        channels.open("stable", documents.read)
 
 
 def test_builder_reproduces_authored_samples(tmp_path):
@@ -693,8 +860,7 @@ def test_builder_reproduces_authored_samples(tmp_path):
     original = build_samples.SAMPLES
     target = tmp_path / "samples"
     target.mkdir()
-    for name in ("registry.json", "intro.txt"):
-        shutil.copyfile(SAMPLES / name, target / name)
+    shutil.copyfile(SAMPLES / "intro.txt", target / "intro.txt")
     spec = target.parent / "spec.md"
     spec.write_text("```json\n{\"format\": \"xregistry-publication/1\"}\n```\n", encoding="utf-8")
     try:
@@ -703,8 +869,14 @@ def test_builder_reproduces_authored_samples(tmp_path):
     finally:
         build_samples.SAMPLES = original
     for name in (
-        "manifest.json", "channel.json", "open.json", "publication-package.json",
+        "registry.json", "manifest.json", "channel.json", "open.json", "publication-package.json",
         "opcua-manifest.json", "opcua-channel.json", "opcua-open.json",
     ):
         assert (target / name).read_bytes() == (SAMPLES / name).read_bytes(), name
     assert (target / "manifest.json").read_text().rstrip() in spec.read_text()
+    text = (ROOT / "spec.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```json\n(.*?)```", text, re.S)
+    for name in ("manifest.json", "channel.json", "open.json"):
+        assert (target / name).read_bytes() in [block.encode() for block in blocks]
+    assert f"digest of these {(target / 'manifest.json').stat().st_size} bytes" in text
+    assert f"{(target / 'registry.json').stat().st_size}-byte Registry JSON" in text

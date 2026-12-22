@@ -76,8 +76,7 @@ DATA = {'format': 'xregistry-http-examples-v1',
                                               'json': {'available': {'capabilities': {'mutable': False},
                                                                      'entities': {'mutable': False},
                                                                      'model': {'mutable': False}},
-                                                       'flags': None,
-                                                       'mutable': [],
+                                                       'flags': [],
                                                        'pagination': False,
                                                        'specversions': ['1.0-rc4']}}},
                                 {'request': {'url': 'https://catalog.example.com/catalog/categories/dev/registries',
@@ -382,12 +381,37 @@ def test_http_no_filter_catalog_resolves_metadata_without_document_download():
     ]
 
 
+def test_http_local_selector_folds_whole_values_without_normalization():
+    case = copy.deepcopy(TRANSCRIPTS["no-filter-catalog"])
+    labels = case["exchanges"][1]["response"]["json"]["bridge"]["labels"]
+    labels["stage"] = "Stra\u00dfe"
+    case["selector"]["value"] = "STRASSE"
+    assert interpret_transcript(case)["value"]["registryid"] == "bridge"
+    labels["stage"] = "\u00e9"
+    case["selector"]["value"] = "e\u0301"
+    with pytest.raises(FederationError) as error:
+        interpret_transcript(case)
+    assert error.value.code == "not_found"
+
+
 def test_http_opaque_next_page_is_consumed_before_unique_selection():
     result = interpret_transcript(TRANSCRIPTS["filtered-pages"])
     assert result["pages"] == 2
     assert result["value"]["assetid"] == "item"
     assert result["value"]["xid"] == "/documents/main/assets/item"
     assert result["trace"][1]["url"] == TRANSCRIPTS["filtered-pages"]["exchanges"][1]["request"]["url"]
+
+
+@pytest.mark.parametrize("change", [{"epoch": 2}, {"isdefault": 1}])
+def test_http_repeated_xid_counts_once_unless_metadata_conflicts(change):
+    case = copy.deepcopy(TRANSCRIPTS["filtered-pages"])
+    first, second = case["exchanges"]
+    first["response"]["json"] = copy.deepcopy(second["response"]["json"])
+    assert interpret_transcript(case)["value"]["assetid"] == "item"
+    second["response"]["json"]["item"].update(change)
+    with pytest.raises(FederationError) as error:
+        interpret_transcript(case)
+    assert error.value.code == "inconsistent_snapshot"
 
 
 @pytest.mark.parametrize("count,code", [
@@ -450,6 +474,26 @@ def test_http_exact_document_bytes_cache_and_range_restart(name, data, reused):
     if name == "document-redirect":
         assert result["source_xid"] == "/documents/main/assets/item/versions/v2"
         assert result["trace"][-1]["url"] == "https://content.example.com/item-v2.bin"
+
+
+@pytest.mark.parametrize("status,code", [(304, "unavailable"), (412, "inconsistent_snapshot")])
+def test_http_uncached_revalidation_is_not_a_failed_capture_precondition(status, code):
+    case = copy.deepcopy(TRANSCRIPTS["document-revalidation"])
+    case["exchanges"].pop(0)
+    case["exchanges"][0]["response"]["status"] = status
+    if status == 412:
+        case["exchanges"][0]["request"]["headers"] = {"If-Match": '"document-v1"'}
+    with pytest.raises(FederationError) as error:
+        interpret_transcript(case)
+    assert error.value.code == code
+
+
+def test_http_strong_304_validator_cannot_freshen_a_weak_cached_tag():
+    case = copy.deepcopy(TRANSCRIPTS["document-revalidation"])
+    case["exchanges"][0]["response"]["headers"]["ETag"] = 'W/"document-v1"'
+    with pytest.raises(FederationError) as error:
+        interpret_transcript(case)
+    assert error.value.code == "unavailable"
 
 
 @pytest.mark.parametrize("header", ["Authorization"])

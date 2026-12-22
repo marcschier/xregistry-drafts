@@ -160,10 +160,14 @@ The input has `exampleformat: 1` and an `examples` map. Each example contains
 neutral `records` with `kind` and `entity`, a `snapshot` class (`linked` or
 `offline-complete`), `resolvedmodelsource` if supplied, and `documents`
 keyed by full Version XID. Each document declares exactly one of `text`,
-`base64`, `url`, or `none: true` for a metadata-only Version. Only captured
-`text` or `base64` documents can include `origin` or `base`, both absolute
-URIs when supplied. The generator writes `text` as UTF-8 without adding a
-newline, preserves binary and empty bytes supplied as `base64`, and retains
+`base64`, `url`, or `none: true` for a metadata-only Version. A captured
+document (`text` or `base64`) can include an absolute `origin` URI. Both
+captured and external documents can include an absolute `base` URI.
+For an external `url`, supply known integrity evidence as a pair: `size`
+in bytes and `digest` as `sha256:` followed by 64 lowercase hexadecimal
+digits. Omit both when unknown. The generator writes `text` as UTF-8
+without adding a newline, preserves binary and empty bytes supplied as
+`base64`, and retains
 `url` without retrieving it. Use `--input PATH` to supply another source
 document. This is example input, not an interchange format. See the
 [input checks](../tools/federation_examples.py).

@@ -119,6 +119,37 @@ def test_git_revision_resolves_once_and_pins_object_reads(tmp_path):
     assert fresh.read("registry.json") == b"second\n"
 
 
+def test_git_uses_exact_ref_and_peels_before_checking_type(tmp_path):
+    git = GitFixture(tmp_path / "repo.git")
+    commit = git.commit({"registry.json": b"selected"})
+    git.run("tag", "-a", "inner", "-m", "first", commit)
+    git.run("tag", "-a", "outer", "-m", "second", "refs/tags/inner")
+    outer = git.run("rev-parse", "refs/tags/outer")
+    for revision in ("refs/tags/outer", outer):
+        assert document.GitStore(git.path, revision).pin == commit
+
+    git.run("tag", "-a", "blob", "-m", "not a commit", git.objects[b"selected"])
+    with pytest.raises(FederationError) as error:
+        document.GitStore(git.path, "refs/tags/blob")
+    assert error.value.code == "invalid_package"
+
+    git.run("update-ref", "refs/tags/refs/heads/other", commit)
+    with pytest.raises(FederationError) as error:
+        document.GitStore(git.path, "refs/heads/other")
+    assert error.value.code == "not_found"
+
+
+def test_git_storage_lookup_uses_literal_utf8_tree_names(tmp_path):
+    git = GitFixture(tmp_path / "repo.git")
+    files = {"caf\u00e9": b"composed", "cafe\u0301": b"decomposed", "%62": b"percent", "b": b"b"}
+    reader = document.GitStore(git.path, git.commit(files))
+    for name, content in files.items():
+        assert reader.read(name) == content
+    with pytest.raises(FederationError) as error:
+        reader.read("B")
+    assert error.value.code == "invalid_package"
+
+
 def test_git_missing_pinned_blob_is_inconsistent_snapshot(tmp_path):
     git = GitFixture(tmp_path / "repo.git")
     data = b"content that disappears"

@@ -460,6 +460,36 @@ def test_opcua_read_sequence_vectors_execute_services(case):
 
 
 @pytest.mark.parametrize(
+    ("parameters", "code"),
+    [
+        ({"unknown": True}, "unsupported_operation"),
+        ({}, "invalid_package"),
+        ({"registryroot": None}, "invalid_package"),
+        ({"registryroot": "ns=0;i=85"}, "invalid_package"),
+        ({"registryroot": "i=85", "transportprofileuri": "urn:other"},
+         "unsupported_operation"),
+    ],
+)
+def test_selected_ua_parameter_errors_precede_root_lookup(parameters, code):
+    arguments = copy.deepcopy(REFERENCES["cases"][0]["input"])
+    arguments["profile"]["parameters"] = parameters
+    arguments["namespace_array"] = []
+    with pytest.raises(FederationError) as error:
+        ua.map_registry_root(**arguments)
+    assert error.value.code == code
+
+
+def test_ua_root_selection_preserves_namespace_zero_and_binding_errors():
+    arguments = copy.deepcopy(REFERENCES["cases"][0]["input"])
+    arguments["profile"]["parameters"] = {"registryroot": "i=85"}
+    assert ua.map_registry_root(**arguments)["nodeId"] == "i=85"
+    arguments["profile"]["binding"] = "other"
+    with pytest.raises(FederationError) as error:
+        ua.map_registry_root(**arguments)
+    assert error.value.code == "unsupported_binding"
+
+
+@pytest.mark.parametrize(
     ("version", "compatible"), [("1.0.7-RC4", True), ("1.0.7-rc3", False)]
 )
 def test_opcua_core_compatibility_ignores_patch_but_not_suffix(version, compatible):

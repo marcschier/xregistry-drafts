@@ -189,8 +189,32 @@ def test_registry_website_only_entry_is_valid_but_not_resolvable(
             {"federationprofiles": [
                 dict(HTTP, endpoint="https://reader@registry.example.test/root")
             ]},
-            BUILTINS, None, ("policy_denied", "Embedded credentials prohibited"),
+            BUILTINS, None, ("invalid_package", "Embedded credentials prohibited"),
             id="credential-bearing-endpoint",
+        ),
+        pytest.param(
+            {"federationprofiles": [HTTP, dict(FILE, endpoint="file://reader@localhost/root")]},
+            {"http"}, "http", ("invalid_package", "Embedded credentials prohibited"),
+            id="credentials-before-filtering",
+        ),
+        pytest.param(
+            {"federationprofiles": [MQTT, dict(HTTP, endpoint=HTTP["endpoint"] + "?x")]},
+            {"mqtt"}, "mqtt", ("invalid_package", "Endpoint has query or fragment"),
+            id="invalid-http-root-before-filtering",
+        ),
+        pytest.param(
+            {"federationprofiles": [dict(FILE, endpoint="file://other.example.test/root")]},
+            BUILTINS, None, ("policy_denied", "No authorized advertisement"),
+            id="valid-but-denied-file-host",
+        ),
+        pytest.param(
+            {"federationprofiles": [dict(FILE, endpoint="file://other.example.test/root"), HTTP]},
+            BUILTINS, None, 1, id="exclude-denied-file-host-before-ranking",
+        ),
+        pytest.param(
+            {"federationprofiles": [HTTP, dict(MQTT, endpoint="mqtts://broker.example.test/path")]},
+            {"http"}, None, ("invalid_package", "MQTT endpoint must be a broker authority"),
+            id="malformed-broker-before-filtering",
         ),
         pytest.param(
             {"federationprofiles": [
@@ -234,7 +258,7 @@ def test_registry_resolvable_entry_requires_supported_valid_advertisement(
          "MQTT endpoint must be a broker authority"),
         ({"endpoint": "mqtts://broker.example.test:"}, "invalid_package",
          "MQTT endpoint must be a broker authority"),
-        ({"endpoint": "mqtts://user@broker.example.test"}, "policy_denied",
+        ({"endpoint": "mqtts://user@broker.example.test"}, "invalid_package",
          "Embedded credentials prohibited"),
         ({"parameters": {}}, "invalid_package", "Invalid MQTT topic base"),
         ({"parameters": {"topicbase": ""}}, "invalid_package", "Invalid MQTT topic base"),

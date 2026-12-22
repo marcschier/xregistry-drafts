@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 from urllib.parse import parse_qsl, unquote, urldefrag, urljoin, urlsplit
 
+import jsonpointer
 import jsonschema
 import pytest
 from rfc3986_validator import validate_rfc3986
@@ -188,6 +189,17 @@ def test_present_invalid_implicit_model_floor_returns_invalid_version(model):
     )
 
 
+@pytest.mark.parametrize("kind", ["type", "td-ref"])
+def test_explicit_floor_value_is_not_omission(kind):
+    case = deepcopy(VECTORS["001-floor-met"])
+    reference = case["reference"]
+    reference.update(kind=kind, floorTerm="uav:minVersion", minVersion="1.1.0")
+    check_vectors.check_case("shared-floor", case)
+    reference["minVersion"] = None
+    with pytest.raises(check_vectors.OutcomeError, match="^invalid-version$"):
+        check_vectors.resolve(case)
+
+
 @pytest.mark.parametrize("both_explicit", [False, True])
 def test_invalid_type_link_precedes_floor_validation(both_explicit):
     target = "urn:example:pump-model:v1"
@@ -227,6 +239,12 @@ def test_invalid_type_link_precedes_floor_validation(both_explicit):
     ("duplicate", "pin", "expected"),
     [
         (True, {"digest": "bad"}, "ambiguous-resource"),
+        (True, {"versionid": "null"}, "ambiguous-resource"),
+        (False, {}, "invalid-pin"),
+        (False, {"versionid": "null"}, "invalid-pin"),
+        (False, {"versionid": "bad/id"}, "invalid-pin"),
+        (False, {"versionid": "a" * 129}, "invalid-pin"),
+        (False, {"versionid": "a" * 128}, "not-found"),
         (False, {"digest": "bad"}, "invalid-pin"),
         (False, {"digest": "sha256:" + "1" * 64, "versionid": "1.0.0"}, "invalid-pin"),
         (False, {"digest": "sha256:" + "1" * 64}, "pin-mismatch"),
@@ -324,7 +342,7 @@ def _classify_captured_reference(href, base, operator, identities, *, td=None):
         base = td["base"]
     match = validate_rfc3986(base, rule="URI") if isinstance(base, str) else None
     if match is None or match.end() != len(base) or "#" in base:
-        raise ValueError("Invalid reference base.")
+        raise check_vectors.OutcomeError("closure-incomplete")
     resolved = urldefrag(urljoin(base, href)).url
     if operator in {"tm:ref", "td:ref"} and resolved == urldefrag(base).url:
         return "document-local", None, None
@@ -335,7 +353,7 @@ def _classify_captured_reference(href, base, operator, identities, *, td=None):
         and identity["uri"] == resolved
     }
     if len(matches) != 1:
-        raise ValueError("The captured URI identity is missing or ambiguous.")
+        raise check_vectors.OutcomeError("closure-incomplete")
 
     kind, resource, version = matches.pop()
     if operator in {"tm:ref", "describedby"} and kind == "schema":
@@ -347,7 +365,7 @@ def _classify_captured_reference(href, base, operator, identities, *, td=None):
         "describedby": "schema",
     }.get(operator)
     if expected_kind is None or kind != expected_kind:
-        raise ValueError("The captured Resource kind does not match the operator.")
+        raise check_vectors.OutcomeError("closure-incomplete")
     return "dependency", resource, version
 
 
@@ -371,7 +389,7 @@ def test_closure_uses_embedded_td_base_before_captured_association(td, expected)
         for host, name in (("author", "authored"), ("capture", "captured"))
     ]
     if expected is None:
-        with pytest.raises(ValueError, match="Invalid reference base"):
+        with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
             _classify_captured_reference("pump", captured_base, "type", identities, td=td)
     else:
         assert _classify_captured_reference(
@@ -414,7 +432,7 @@ def test_closure_identity_classifies_tm_reference_from_wotid_without_binding():
     ]
 
     result = _classify_captured_reference(
-        "urn:example:pump-model:v1",
+        "urn:example:pump-model:v1#/properties/speed",
         "https://registry.example/thingmodels/source",
         "tm:ref",
         identities,
@@ -552,12 +570,25 @@ def test_closure_identity_resolves_type_link_through_captured_view_url():
     ],
 )
 def test_closure_identity_rejects_missing_or_ambiguous_mappings(identities):
-    with pytest.raises(ValueError):
+    with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
         _classify_captured_reference(
-            "https://registry.example/shared",
+            "https://registry.example/shared#/properties/speed",
             "https://registry.example/thingmodels/source",
             "tm:ref",
             identities,
+        )
+
+
+def test_type_link_cannot_bind_a_captured_td():
+    identity = {
+        "uri": "urn:example:pump:42",
+        "identity_type": "wotid",
+        "kind": "thingdescription",
+        "resource": "/thingdescriptiongroups/acme/thingdescriptions/pump",
+    }
+    with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
+        _classify_captured_reference(
+            identity["uri"], "https://registry.example/things/oven", "type", [identity],
         )
 
 
@@ -570,7 +601,7 @@ def test_duplicate_identity_records_for_the_same_target_are_not_ambiguous():
     }
 
     result = _classify_captured_reference(
-        identity["uri"],
+        identity["uri"] + "#/properties/speed",
         "https://registry.example/thingmodels/source",
         "tm:ref",
         [identity, identity.copy()],
@@ -592,13 +623,42 @@ def test_closure_identity_requires_more_than_provenance_or_reference_base(identi
         "resource": "/thingmodelgroups/acme/thingmodels/pump",
     }
 
-    with pytest.raises(ValueError):
+    with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
         _classify_captured_reference(
-            identity["uri"],
+            identity["uri"] + "#/properties/speed",
             "https://registry.example/thingmodels/source",
             "tm:ref",
             [identity],
         )
+
+
+def _composition_target(document, operator, reference):
+    _, separator, fragment = reference.partition("#")
+    if operator not in {"tm:ref", "td:ref"} or (not separator and operator == "td:ref"):
+        return document
+    if not separator:
+        raise check_vectors.OutcomeError("invalid-fragment")
+    try:
+        return jsonpointer.resolve_pointer(document, unquote(fragment, errors="strict"))
+    except (UnicodeDecodeError, jsonpointer.JsonPointerException) as exc:
+        raise check_vectors.OutcomeError("invalid-fragment") from exc
+
+
+@pytest.mark.parametrize("operator", ["tm:ref", "td:ref", "type", "tm:extends"])
+def test_only_tm_import_needs_a_pointer(operator):
+    target = {"properties": {"a/b": {"type": "string"}}}
+    uri = "urn:example:pump:v1"
+    if operator == "tm:ref":
+        with pytest.raises(check_vectors.OutcomeError, match="^invalid-fragment$"):
+            _composition_target(target, operator, uri)
+    else:
+        assert _composition_target(target, operator, uri) is target
+    if operator in {"tm:ref", "td:ref"}:
+        assert _composition_target(target, operator, uri + "#") is target
+        assert _composition_target(target, operator, uri + "#/properties/a%7E1b") == {"type": "string"}
+        for fragment in ("#bad", "#/properties/missing"):
+            with pytest.raises(check_vectors.OutcomeError, match="^invalid-fragment$"):
+                _composition_target(target, operator, uri + fragment)
 
 
 def _identity_descriptor(raw):
@@ -616,14 +676,23 @@ def _read_required_closure_artifact(manifest, read_document, schema):
     extension = schema["$id"]
     descriptor = manifest.get("extensions", {}).get(extension)
     if descriptor is None or extension not in manifest.get("requiredExtensions", []):
-        raise ValueError("The WoT closure artifact is missing or not required.")
-    artifact = json.loads(checked_bytes(descriptor, read_document))
-    jsonschema.validate(artifact, schema)
+        raise check_vectors.OutcomeError("closure-incomplete")
+    raw = checked_bytes(descriptor, read_document)
+    try:
+        artifact = json.loads(raw)
+        jsonschema.validate(artifact, schema)
+    except (UnicodeDecodeError, json.JSONDecodeError, jsonschema.ValidationError) as exc:
+        raise check_vectors.OutcomeError("closure-incomplete") from exc
     return artifact
 
 
-def _read_closure_identity_artifact(manifest, read_document):
-    return _read_required_closure_artifact(manifest, read_document, IDENTITY_SCHEMA)
+def _read_closure_identity_artifact(manifest, read_document, captured):
+    artifact = _read_required_closure_artifact(manifest, read_document, IDENTITY_SCHEMA)
+    for entry in artifact["identities"]:
+        scope = "resource" if "resource" in entry else "version"
+        if entry[scope] not in captured[scope]:
+            raise check_vectors.OutcomeError("closure-incomplete")
+    return artifact
 
 
 @pytest.mark.parametrize("presence", ["missing", "unmarked", "required"])
@@ -637,10 +706,10 @@ def test_closure_requires_identity_artifact_even_when_empty(presence):
         manifest["extensions"] = {extension: _identity_descriptor(raw)}
     if presence == "required":
         manifest["requiredExtensions"] = [extension]
-        assert _read_closure_identity_artifact(manifest, lambda _: raw) == artifact
+        assert _read_closure_identity_artifact(manifest, lambda _: raw, {}) == artifact
     else:
-        with pytest.raises(ValueError, match="missing or not required"):
-            _read_closure_identity_artifact(manifest, lambda _: pytest.fail("Unexpected read"))
+        with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
+            _read_closure_identity_artifact(manifest, lambda _: pytest.fail("Unexpected read"), {})
 
 
 def test_closure_document_requires_its_own_required_marker():
@@ -650,7 +719,7 @@ def test_closure_document_requires_its_own_required_marker():
         "extensions": {extension: _identity_descriptor(raw)},
         "requiredExtensions": [IDENTITY_SCHEMA["$id"]],
     }
-    with pytest.raises(ValueError, match="missing or not required"):
+    with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
         _read_required_closure_artifact(manifest, lambda _: pytest.fail("Unexpected read"), SCHEMA)
 
 
@@ -661,7 +730,9 @@ def test_checked_identity_artifact_distinguishes_resource_and_version_urls(opera
         "extensions": {extension: _identity_descriptor(IDENTITY_EXAMPLE)},
         "requiredExtensions": [extension],
     }
-    artifact = _read_closure_identity_artifact(manifest, lambda _: IDENTITY_EXAMPLE)
+    resource = "/thingmodelgroups/acme/thingmodels/base"
+    captured = {"resource": {resource}, "version": {resource + "/versions/7"}}
+    artifact = _read_closure_identity_artifact(manifest, lambda _: IDENTITY_EXAMPLE, captured)
     candidates = []
     for entry in artifact["identities"]:
         version = entry.get("version")
@@ -674,10 +745,10 @@ def test_checked_identity_artifact_distinguishes_resource_and_version_urls(opera
             "version": version,
         })
 
-    resource = "/thingmodelgroups/acme/thingmodels/base"
     uri = "https://registry.example" + resource
     base = "https://registry.example/things/oven"
-    assert _classify_captured_reference(uri, base, operator, candidates) == (
+    suffix = "#/properties/speed" if operator == "tm:ref" else ""
+    assert _classify_captured_reference(uri + suffix, base, operator, candidates) == (
         "dependency", resource, None,
     )
     assert _classify_captured_reference(
@@ -686,9 +757,41 @@ def test_checked_identity_artifact_distinguishes_resource_and_version_urls(opera
 
     with pytest.raises(PublicationError) as caught:
         _read_closure_identity_artifact(
-            manifest, lambda _: IDENTITY_EXAMPLE.replace(b"/versions/7", b"/versions/8"),
+            manifest, lambda _: IDENTITY_EXAMPLE.replace(b"/versions/7", b"/versions/8"), captured,
         )
     assert caught.value.code == "integrity_error"
+
+
+@pytest.mark.parametrize("missing", ["resource", "version"])
+def test_identity_verification_rejects_missing_targets_before_matching(missing):
+    resource = "/thingmodelgroups/acme/thingmodels/base"
+    captured = {"resource": {resource}, "version": {resource + "/versions/7"}}
+    captured[missing].clear()
+    extension = IDENTITY_SCHEMA["$id"]
+    manifest = {
+        "extensions": {extension: _identity_descriptor(IDENTITY_EXAMPLE)},
+        "requiredExtensions": [extension],
+    }
+    with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
+        _read_closure_identity_artifact(manifest, lambda _: IDENTITY_EXAMPLE, captured)
+
+
+def test_identity_verification_checks_shape_before_targets_and_preserves_read_failure():
+    raw = b'{"identities": [{}]}'
+    extension = IDENTITY_SCHEMA["$id"]
+    manifest = {
+        "extensions": {extension: _identity_descriptor(raw)},
+        "requiredExtensions": [extension],
+    }
+    with pytest.raises(check_vectors.OutcomeError, match="^closure-incomplete$"):
+        _read_closure_identity_artifact(manifest, lambda _: raw, {})
+
+    def unavailable(reference):
+        raise PublicationError("unavailable", reference["version"])
+
+    with pytest.raises(PublicationError) as caught:
+        _read_closure_identity_artifact(manifest, unavailable, {})
+    assert caught.value.code == "unavailable"
 
 
 @pytest.mark.parametrize(
@@ -786,6 +889,22 @@ def test_closure_requires_exact_version_xids(field, value):
 
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(example, SCHEMA)
+
+
+def _selected_affordance(td, entry):
+    if "affordanceselector" not in entry:
+        return td
+    selector = entry["affordanceselector"]
+    if not isinstance(selector, str) or not re.fullmatch(r"/(properties|actions|events)/[^/]*", selector):
+        raise ValueError("Invalid affordance selector")
+    return jsonpointer.resolve_pointer(td, selector)
+
+
+@pytest.mark.parametrize("selector", [None, "", "#/events/alarm", "/events/alarm/data", "/events/missing"])
+def test_supplied_selector_cannot_fall_back_to_whole_thing(selector):
+    td = {"events": {"alarm": {"data": {"type": "string"}}}}
+    with pytest.raises((ValueError, jsonpointer.JsonPointerException)):
+        _selected_affordance(td, {"affordanceselector": selector})
 
 
 @pytest.mark.parametrize(
@@ -897,10 +1016,7 @@ def test_cloudevents_source_and_subject_match_lamp_td(
     )
 
     assert event["subject"] == expected_subject
-    selected = td
-    pointer = entry.get("affordanceselector", "")
-    for token in pointer.split("/")[1:]:
-        selected = selected[token.replace("~1", "/").replace("~0", "~")]
+    selected = _selected_affordance(td, entry)
     if index == 0:
         assert selected is td["events"]["overheated"]
     else:

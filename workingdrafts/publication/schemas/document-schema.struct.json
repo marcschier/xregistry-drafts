@@ -216,7 +216,8 @@
                         ]
                       },
                       "version": {
-                        "type": "uri"
+                        "type": "string",
+                        "description": "Exact manifest Version XID in the Registry selected by head.reference.registry."
                       }
                     },
                     "additionalProperties": false,

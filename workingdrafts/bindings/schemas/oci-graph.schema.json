@@ -58,6 +58,10 @@
       "additionalProperties": false,
       "allOf": [
         {
+          "if": {"properties": {"mediaType": {"const": "application/vnd.oci.image.manifest.v1+json"}}},
+          "then": {"properties": {"artifactType": {"const": "application/vnd.xregistry.entity.v1+json"}}}
+        },
+        {
           "if": {
             "properties": {
               "mediaType": {

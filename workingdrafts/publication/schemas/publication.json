@@ -93,6 +93,14 @@
     "manifest": {
       "type": "object",
       "required": ["format", "scope", "capture", "completeness", "registry", "documents"],
+      "if": {"properties": {"capture": {"const": "source-snapshot"}}},
+      "then": {
+        "required": ["extensions", "requiredExtensions"],
+        "properties": {
+          "extensions": {"minProperties": 1},
+          "requiredExtensions": {"minItems": 1}
+        }
+      },
       "properties": {
         "format": {"const": "xregistry-publication/1"},
         "scope": {"$ref": "#/$defs/uri"},

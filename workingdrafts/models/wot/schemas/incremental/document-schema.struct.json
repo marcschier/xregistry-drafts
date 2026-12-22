@@ -92,7 +92,7 @@
           },
           "compatibilityline": {
             "type": "uri",
-            "description": "The optional, authorized compatibility line fixed at creation."
+            "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
           },
           "format": {
             "type": "string",
@@ -103,14 +103,14 @@
           },
           "wotid": {
             "type": "string",
-            "description": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions share one exact wotid, including case. It MUST NOT encode a revision and is distinct from the Resource's thingdescriptionid."
+            "description": "The Producer MUST supply the Version's wotid on creation. If the TD contains id, wotid MUST equal its decoded string without normalization. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. It MUST NOT encode a revision and is distinct from the Resource's thingdescriptionid."
           },
           "derivedfrom": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The authored WoT identifiers of the Thing Models this Thing Description extends or composes - authored identifiers, not xids, so a resolver matches them against the document's own references directly"
+            "description": "An advisory index of the wotid of the Thing Model identified by this TD's type link. The document's link is authoritative."
           },
           "manufacturer": {
             "type": "string",
@@ -246,7 +246,7 @@
           },
           "compatibilityline": {
             "type": "uri",
-            "description": "The optional, authorized compatibility line fixed at creation."
+            "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
           },
           "format": {
             "type": "string",
@@ -257,14 +257,14 @@
           },
           "wotid": {
             "type": "string",
-            "description": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions share one exact wotid, including case. It MUST NOT encode a revision and is distinct from the Resource's thingdescriptionid."
+            "description": "The Producer MUST supply the Version's wotid on creation. If the TD contains id, wotid MUST equal its decoded string without normalization. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. It MUST NOT encode a revision and is distinct from the Resource's thingdescriptionid."
           },
           "derivedfrom": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The authored WoT identifiers of the Thing Models this Thing Description extends or composes - authored identifiers, not xids, so a resolver matches them against the document's own references directly"
+            "description": "An advisory index of the wotid of the Thing Model identified by this TD's type link. The document's link is authoritative."
           },
           "manufacturer": {
             "type": "string",
@@ -550,7 +550,7 @@
           },
           "compatibilityline": {
             "type": "uri",
-            "description": "The optional, authorized compatibility line fixed at creation."
+            "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
           },
           "format": {
             "type": "string",
@@ -561,14 +561,14 @@
           },
           "wotid": {
             "type": "string",
-            "description": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the Resource's thingmodelid."
+            "description": "The Producer MUST supply the Version's wotid on creation. If the TM contains id, wotid MUST equal its decoded string without normalization. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the Resource's thingmodelid."
           },
           "derivedfrom": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The authored WoT identifiers of the Thing Models this Thing Model extends via 'tm:extends', composes via 'tm:submodel', or references via 'tm:ref' - authored identifiers, not xids, so a resolver matches them against the document's own references directly"
+            "description": "An advisory index of the wotid values of the Thing Models this TM extends, imports or composes through tm:extends, tm:ref or tm:submodel. The document's references are authoritative."
           },
           "license": {
             "type": "string",
@@ -669,7 +669,7 @@
           },
           "compatibilityline": {
             "type": "uri",
-            "description": "The optional, authorized compatibility line fixed at creation."
+            "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
           },
           "format": {
             "type": "string",
@@ -680,14 +680,14 @@
           },
           "wotid": {
             "type": "string",
-            "description": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the Resource's thingmodelid."
+            "description": "The Producer MUST supply the Version's wotid on creation. If the TM contains id, wotid MUST equal its decoded string without normalization. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the Resource's thingmodelid."
           },
           "derivedfrom": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The authored WoT identifiers of the Thing Models this Thing Model extends via 'tm:extends', composes via 'tm:submodel', or references via 'tm:ref' - authored identifiers, not xids, so a resolver matches them against the document's own references directly"
+            "description": "An advisory index of the wotid values of the Thing Models this TM extends, imports or composes through tm:extends, tm:ref or tm:submodel. The document's references are authoritative."
           },
           "license": {
             "type": "string",

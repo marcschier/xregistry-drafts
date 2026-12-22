@@ -5,7 +5,7 @@
 <!-- words: modelsource hasdocument xids worktree refspec -->
 <!-- words: documenttree filestore gitattributes gitrepository gitrevisions -->
 <!-- words: gitstore href py scm ssh workingdrafts -->
-<!-- words: powershell -->
+<!-- words: powershell adoc gitformat -->
 
 ## Abstract
 
@@ -35,7 +35,8 @@ interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 This binding implements the read contract of
 [federation](../federation/spec.md#read-operations), using
-[Core](../../core/spec.md) and [Model](../../core/model.md) Version 1.0-rc4.
+[Core](../../core/spec.md) and [Model](../../core/model.md) at the repository
+revision of this draft. The Core wire version is `1.0-rc4`.
 Write-through, synchronization, checkout, builds, and repository execution
 are outside its scope. Publishing a mapped tree is separate from selecting
 and reading it through this binding.
@@ -51,9 +52,9 @@ metadata separate from domain bytes.
 For example, a repository at `https://example.com/registries.git` can store
 the mapping under `xregistry`. When a consumer selects `refs/tags/release-1`
 and requests `/documents/main/assets/item/versions/v1`, the resolver pins the
-tag's commit before reading the corresponding Git blobs. The resolver reads no
-working-tree files and does not use a Git timestamp to select the newest
-Resource Version.
+tag's commit before reading the corresponding Git blobs. The resolver does
+not read working-tree files or use a Git timestamp to select the default
+Version of a Resource.
 
 The resolver can run in the consumer or in a federating API server. When it
 runs in the server, the consumer uses a standard xRegistry API and the server
@@ -64,12 +65,13 @@ Core metadata returned to the consumer.
 
 ## Advertisement
 
-`binding` MUST be `git`. `endpoint` MUST be an absolute HTTPS
-repository URL with a host, and MUST NOT contain credentials, a query or
-fragment. Native Git, SSH, `file:`, `git+https:`, and remote-helper transports
-are not part of this binding. A web page URL is not implicitly a repository.
+The advertisement's `binding` MUST be `git`. Its `endpoint` MUST be an
+absolute HTTPS repository URL with a host and MUST NOT contain credentials,
+a query or a fragment. Native Git, SSH, `file:`, `git+https:` and remote-helper
+transports are not part of this binding. A web page URL is not implicitly a
+repository.
 
-`parameters` has these fields and no others:
+This version recognizes the following `parameters` members:
 
 | Parameter | Constraint |
 | --- | --- |
@@ -77,7 +79,7 @@ are not part of this binding. A web page URL is not implicitly a repository.
 | `path` | OPTIONAL portable relative directory. Default `xregistry`. `""` selects the repository tree root. |
 
 A full ref MUST begin with `refs/` and pass Git's
-[`check-ref-format`](https://git-scm.com/docs/git-check-ref-format) rules.
+[`check-ref-format` rules][git-ref-format].
 For example, `refs/heads/main` and `refs/tags/release-1` are valid.
 The resolver MUST NOT accept:
 
@@ -90,8 +92,8 @@ The resolver MUST NOT accept:
 - `:<path>` expressions.
 
 A complete object ID consists of exactly 40 or 64 hexadecimal characters,
-according to the repository's object format. Readers normalize the spelling
-to lowercase when recording the pin. A full ref, by contrast, selects an
+according to the repository's [object format][git-objects]. The resolver
+records the pin in lowercase. A full ref, by contrast, selects an
 object but does not itself provide an immutable pin.
 
 A nonempty `path` MUST use `/`-separated portable directory components.
@@ -102,6 +104,9 @@ through `COM9`, or `LPT1` through `LPT9`, including before an extension).
 Leading/trailing separators, empty components, `.` and `..`, backslashes,
 colon/drive names, URI escapes and OS aliases are forbidden. This constraint
 applies to the storage root locator, not to Core entity IDs.
+
+This advertisement selects `xregistry` at the commit resolved from
+`refs/tags/release-1`:
 
 ```json
 {
@@ -114,10 +119,15 @@ applies to the storage root locator, not to Core entity IDs.
 }
 ```
 
-The resolver MUST report `unsupported_operation` for an unknown parameter
-in the selected advertisement.
-Authentication and endpoint authorization are supplied by caller policy,
-never by embedded metadata credentials.
+Under [Registry advertisement selection][selection], the resolver
+validates common fields before filtering. Only after ranking
+and selection does it check the selected advertisement's
+[parameters](../models/registry/spec.md#514-parameters), before accessing
+the repository. It MUST report `unsupported_operation` for an unknown
+parameter name before checking recognized values. It reports
+`invalid_package` for a missing or invalid `revision`. It MUST NOT remove
+a parameter and retry or switch advertisements in the same operation.
+Caller policy controls authentication and endpoint authorization.
 
 ## Revision and Object Selection
 
@@ -129,11 +139,13 @@ endpoint and the caller's access policy. It can fetch into an isolated
 object store, but MUST NOT create or execute a working tree. Any acquisition
 MUST be explicit, bounded, and complete for the requested operation.
 
-The resolver MUST resolve the selected advertisement's `parameters.revision`
-once under [Git's revision rules][git-revisions]. Lightweight tags and
-branches select their referenced object. The resolver MUST peel annotated
-tags. If the selected object or the final object after peeling is present
-but is not a commit, the resolver MUST report `invalid_package`.
+The resolver MUST resolve the exact full ref or complete object ID in
+`parameters.revision` once. This binding requires an
+[exact ref path][git-exact-ref], not Git's search for alternative names.
+Lightweight tags and branches select their referenced object. The resolver
+MUST [peel annotated tags recursively][git-revisions]. If the resulting
+non-tag object is present but is not a commit, the resolver MUST report
+`invalid_package`.
 [Errors and Security](#errors-and-security) distinguishes absence from
 failed acquisition.
 
@@ -157,7 +169,11 @@ For example, let `A` and `B` denote different complete commit OIDs
 Starting at the pinned commit's tree, the resolver MUST walk `path` with
 case-sensitive Git tree-name comparison. Every component MUST be a tree.
 The selected tree MUST contain the format root `registry.json`.
-Every format `href` is resolved inside that same selected tree.
+The resolver MUST resolve each internal `href` inside the selected tree.
+It compares each component's UTF-8 bytes with the Git tree-entry name
+without URI decoding, case folding or Unicode normalization. The format's
+[portable case-collision check](mapping.md#root-and-storage-paths) does not
+change lookup.
 
 A producer can add a Registry mapping to an existing repository tree by
 committing `registry.json` and any metadata files it references. Existing
@@ -165,22 +181,22 @@ content keeps its paths. The mapping defines the Group, Resource and Version
 hierarchy independently of the physical directory layout. Files outside that
 mapping's references do not participate in the Registry's closure.
 
-Consumers MUST read `registry.json`, external records and indexes, and
-documents as blob payloads. An inline record or index is read as part of its
-containing file's blob.
-Consumers MUST NOT use checkout bytes, text conversion, clean/smudge filters
-or Git attributes to obtain the bytes. They MUST NOT use LFS downloads,
+The resolver MUST read `registry.json`, separate records and indexes, and
+local documents as blob payloads. It validates every inline record and
+index in each metadata blob it reads.
+The resolver MUST NOT use checkout bytes, text conversion, clean/smudge filters
+or Git attributes to obtain the bytes. It MUST NOT use LFS downloads,
 hooks, external diff commands, build steps or repository code.
 Blob modes `100644` and `100755` both denote data; executable permission does
-not authorize execution. Consumers MUST verify Git object type and identity,
+not authorize execution. The resolver MUST verify Git object type and identity,
 as well as the format's descriptor size and SHA-256.
 
-A Git OID hashes the typed Git object representation, rather than the raw
-document bytes. It is distinct from a document SHA-256 and a Core `versionid`.
+A [Git OID][git-objects] identifies the typed Git object, including its
+header. It is distinct from a document SHA-256 and a Core `versionid`.
 For each read result, the separate
 [origin context](../federation/spec.md#read-operations) MUST distinguish
-the repository endpoint, selected root
-path, requested revision and resolved commit. These values neither become
+the repository endpoint, selected root path, requested revision and resolved
+commit. These values neither become
 `self` nor modify the selected entity XID.
 
 ## Read Operations
@@ -188,22 +204,24 @@ path, requested revision and resolved commit. These values neither become
 The native resolver MUST implement the
 [common read operations](../federation/spec.md#read-operations). Logical
 reads follow the shared format's rules for
-[exact indexes and records](mapping.md#record-and-index-documents), model,
-capabilities and documents. Registry, Group, Resource, Meta and Version
-metadata use its
-[Core document-view assembly](mapping.md#reads-and-core-document-view).
+[indexes and records](mapping.md#record-and-index-documents),
+[model and capabilities](mapping.md#model-and-capabilities),
+[documents](mapping.md#documents),
+[Core document-view assembly](mapping.md#reads-and-core-document-view)
+and [integrity](mapping.md#completeness-and-integrity).
 This binding defines no checkout-specific or Git-specific entity
 serialization.
 
 The mapped Registry's enabled capabilities identify
 [who performs federation resolution](../federation/spec.md#signaling-who-performs-resolution).
 Consumers read a `producer` view directly. They use `consumer` resolution
-when the entire `federation` capability is absent. A present capability
-follows the linked rules.
+when the enabled capabilities omit `federation`. Otherwise they apply the
+linked rules.
 
-Explicit XID traversal MUST NOT retrieve unrelated domain documents.
-Collection selection MUST apply the common literal label comparison and
-inspect the complete necessary index/member metadata before asserting
+For an explicit XID, the resolver MUST NOT retrieve unrelated domain
+documents. For [label selection](../federation/spec.md#selectors), it MUST
+look up the exact key, compare the literal value under the shared rules
+and inspect all necessary index and member metadata before asserting
 uniqueness. Neither tree ordering nor a Git tag determines the default
 Resource Version, whose choice follows
 [Core default selection](../../core/spec.md#default-version-of-a-resource).
@@ -219,7 +237,8 @@ inside this captured Registry and is one-hop.
 ## Unsupported Indirections
 
 The resolver applies these rules to objects on the selected root path
-and the internal graph it traverses:
+and the internal graph it traverses. Git defines the
+[entry modes][git-modes]; this binding defines the outcomes:
 
 | Git object or indirection | REQUIRED outcome |
 | --- | --- |
@@ -229,8 +248,8 @@ and the internal graph it traverses:
 | A tree entry exists but its pinned object is unavailable | `inconsistent_snapshot`. The resolver MUST NOT fetch the object implicitly or resolve the ref again. |
 | Wrong tree/blob type or malformed tree entry | `invalid_package`. |
 
-[Git LFS v3.7.0][git-lfs-pointer] defines the pointer format. This binding
-rejects a blob whose first line is
+[Git LFS v3.7.0][git-lfs-pointer] defines the pointer format. In this binding
+the resolver rejects a blob whose first line is
 `version https://git-lfs.github.com/spec/v1`, even if the rest of the
 blob is not a valid pointer. That line can end at EOF or be followed by LF
 or CRLF. If a domain document needs those literal bytes, its producer
@@ -238,25 +257,26 @@ needs a different binding. `.gitattributes` does not override this rule.
 
 Submodules and LFS files outside the selected graph do not invalidate the
 selected tree. A full snapshot validator traverses the entire declared
-closure, whereas a selective reader encounters only objects on its visited
-paths.
+closure. A selective resolver checks all inline objects in the metadata
+blobs it reads, without opening unrelated blobs.
 
 ## Errors and Security
 
 The resolver reports `not_found` if reliable evidence establishes that
 the requested ref or initial commit does not exist in the selected
-repository context. Failure to complete acquisition before pinning
-produces `unavailable` unless a more specific policy, integrity or limit
-outcome applies. A missing backing object does not by itself establish
+repository context. If the resolver cannot complete acquisition before
+pinning, it reports `unavailable` unless a more specific policy, integrity
+or limit outcome applies. A missing backing object does not by itself establish
 that the initial selection is absent.
 
-After pinning, the resolver reports `not_found` if the selected directory
-or its `registry.json` is absent from an otherwise readable tree. It
-reports `invalid_package` if an internal reference has no entry in that
-tree, or `inconsistent_snapshot` if a needed pinned object cannot be read.
+After pinning, the resolver reports `not_found` if an otherwise readable
+tree does not contain the selected directory or its `registry.json`. It
+reports `invalid_package` if that tree does not contain an entry named by
+an internal reference, or `inconsistent_snapshot` if it cannot read a
+needed pinned object.
 It reports `integrity_error` for a descriptor or Git object identity
 mismatch, and `unsupported_version` for an unsupported Core or format
-version. Resource, label and document failures retain the
+version. For Resource, label and document failures the resolver reports the
 [common Federation outcomes](../federation/spec.md#errors).
 
 Resolvers MUST enforce HTTPS authentication, certificate, redirect and
@@ -268,14 +288,16 @@ objects, grafts, untrusted configuration includes, and filesystem
 indirections from changing the selected graph or bypassing the permitted
 storage boundary.
 
-Readers using Git subprocesses MUST pass validated arguments directly without
-shell evaluation, and MUST isolate unsafe configuration/environment settings.
+A resolver using Git subprocesses MUST pass validated arguments directly
+without shell evaluation and MUST isolate unsafe configuration and
+environment settings.
 
 The resolver MUST apply explicit resource limits to acquisition, tag peeling,
-tree traversal and object reads. Exhausting a configured bound produces
-[`limit_exceeded`](../federation/spec.md#errors). The resolver MUST NOT
-report an exhausted limit or incomplete acquisition as a successful empty
-result, or use either condition to justify fallback to another profile.
+tree traversal and object reads. It reports
+[`limit_exceeded`](../federation/spec.md#errors) if it exhausts a configured
+bound. The resolver MUST NOT report an exhausted limit or incomplete
+acquisition as a successful empty result or use either condition to
+justify fallback to another profile.
 
 A Git content identity verifies content, not the publisher's identity.
 Signature and repository trust policies are separate.
@@ -289,5 +311,10 @@ Signature and repository trust policies are separate.
 - [Git repository layout](https://git-scm.com/docs/gitrepository-layout).
 - [Git LFS v3.7.0 pointer specification][git-lfs-pointer].
 
-[git-revisions]: https://git-scm.com/docs/gitrevisions/2.56.1
-[git-lfs-pointer]: https://github.com/git-lfs/git-lfs/blob/v3.7.0/docs/spec.md
+[selection]: ../models/registry/spec.md#62-advertisement-selection
+[git-revisions]: https://github.com/git/git/blob/v2.56.1/Documentation/revisions.adoc#specifying-revisions
+[git-ref-format]: https://github.com/git/git/blob/v2.56.1/Documentation/git-check-ref-format.adoc#description
+[git-exact-ref]: https://github.com/git/git/blob/v2.56.1/Documentation/git-show-ref.adoc#options
+[git-objects]: https://github.com/git/git/blob/v2.56.1/Documentation/gitformat-loose.adoc#loose-objects
+[git-modes]: https://github.com/git/git/blob/v2.56.1/Documentation/git-fast-import.adoc#filemodify
+[git-lfs-pointer]: https://github.com/git-lfs/git-lfs/blob/v3.7.0/docs/spec.md#the-pointer

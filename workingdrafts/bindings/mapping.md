@@ -11,7 +11,7 @@
 <!-- words: formatvalidated compatibilityvalidated -->
 <!-- words: filesystems readme -->
 <!-- words: assetid documentid walkthrough -->
-<!-- words: hrefs -->
+<!-- words: hrefs documenturl -->
 
 ## Abstract
 
@@ -45,9 +45,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
 interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
-[Core 1.0-rc4](../../core/spec.md), its
-[model language](../../core/model.md) and [federation](../federation/spec.md)
-define entity semantics, selection, and errors. Servers, write-through
+[Core](../../core/spec.md), [Model](../../core/model.md) and
+[Federation](../federation/spec.md) define entity semantics, selection and
+errors. Core and Model refer to the repository revision of this draft.
+The Core wire version is `1.0-rc4`. Servers, write-through
 interfaces, global identifiers, and synchronization protocols are outside
 the scope of this format. Neither producing nor reading the format requires
 an API-view facade. The normative schemas define storage
@@ -59,9 +60,13 @@ representations rather than a separate domain model:
 Both schemas use JSON Schema Draft 2020-12. Their URNs identify this draft's
 schemas. They are not network retrieval endpoints. Producers MUST emit
 records and indexes that satisfy the schemas and the semantic, byte and
-closure rules. Consumers MUST implement the common read semantics and the
-selected binding's safety rules. Schema validity alone does not establish
-Core model compliance or graph completeness.
+closure rules. Consumers MUST implement the
+[common read semantics](../federation/spec.md#read-operations) and the
+selected binding's safety rules. They MUST apply this format's schema and
+semantic checks to each [record and index](#completeness-and-integrity)
+they consume.
+Schema validity alone does not establish Core model compliance or graph
+completeness.
 
 ## Motivation and Use
 
@@ -77,7 +82,7 @@ A [no-code HTTP server](../../core/http.md#no-code-servers) can serve files
 whose paths implement the HTTP binding. Neither requires this format.
 
 This format adds complete typed collection indexes and references that
-record exact byte sizes and digests. A reader uses them to select and verify
+record exact byte sizes and digests. A consumer uses them to select and verify
 content without requiring changes to existing filenames or directory
 structure. The stored records are metadata fragments. The consumer assembles
 them into the Core document view defined in the Reads and Core Document View
@@ -136,7 +141,7 @@ The size and digest values describe the exact bytes shown, including JSON
 whitespace.
 
 The `registry.json` listing omits the full `model` and includes the compact
-`modelsource`. A reader applies [the model rules](#model-and-capabilities)
+`modelsource`. A consumer applies [the model rules](#model-and-capabilities)
 to that source.
 
 ### 1. Existing Document
@@ -149,7 +154,7 @@ to that source.
 
 It is 18 bytes, including the final newline. Its SHA-256 is
 `85803e087e684bdab3e5d6c2dd1af627da83382db625be9a42aea3d4d06539be`.
-Both layouts reference these bytes unchanged.
+Both the inline and mixed layouts below reference these bytes unchanged.
 
 ### 2. Inline Mapping
 
@@ -399,20 +404,23 @@ body, with the media type recorded by `contenttype`:
 ```
 
 A `document` request to `/documents/main/assets/widget` returns the same
-bytes because its Meta selects `v1`. These are read-operation concepts,
-not additional HTTP routes. A server exposing this mapping uses its
+bytes because the Resource's Meta selects `v1`. These operations are not
+additional HTTP routes. A server exposing this mapping uses its
 consumer-facing binding to deliver the corresponding response.
 
 The [offline-complete](#completeness-and-integrity) graph in this example
 consists of `registry.json` and the declared document. Other project files
-are outside the graph. If `widget.json`
-changes without a corresponding mapping update, its size or digest no
-longer matches the descriptor and the reader reports `integrity_error`.
+are outside the graph. If the consumer reads complete, stable bytes after
+`widget.json` changes without a mapping update, it reports `integrity_error`
+for the size or digest mismatch. If the File resolver observes a change
+during the read, it reports `inconsistent_snapshot` under the
+[File consistency rules](file.md#containment-and-concurrent-changes).
 
 ### 4. Mixed Layout
 
-In a mixed layout, the Resource record's `versions` reference points to
-a separate file instead of embedding the index in `registry.json`:
+In the mixed layout, the sole entry in the Resource record's `collections`
+array references the `versions` index by `href` instead of embedding it
+in `registry.json`:
 
 ```json
 {
@@ -469,7 +477,7 @@ the Version record still inline. It is 992 bytes with SHA-256
 The changed `registry.json` is 4302 bytes with SHA-256
 `002d2a3bd4abbe0e2822e829925346bc4380a4c7380848a9bc2494c74026bfea`.
 The separate index does not change the returned metadata or document bytes.
-During a selective read, a reader opens `registry-metadata/versions.json`
+During a selective read, a consumer opens `registry-metadata/versions.json`
 when the request needs that collection. A full-graph audit can open the
 file independently. The mixed layout shown has two metadata files:
 `registry.json` and `registry-metadata/versions.json`. A fully split layout
@@ -506,8 +514,10 @@ It MUST reject spellings that could encode separators or parent-path
 components, such as `%2f`, `%5c`, and `%2e%2e`.
 Portable paths MUST NOT contain `<>:"|?*`, end a component with a space or
 period, or use Windows device names such as `CON` and `NUL`.
-Other Unicode names and spaces within components are permitted. Platform
-path-length and access limits produce explicit errors.
+Other Unicode names and spaces within components are permitted.
+The [record schema](schemas/document-record.schema.json) limits a storage
+path to 4,096 characters. Access failures follow the selected binding's
+[File](file.md#errors) or [Git](git.md#errors-and-security) error rules.
 This format does not define Unicode normalization for stored paths. The
 [File binding](file.md#containment-and-concurrent-changes) governs collisions
 caused by the selected filesystem's name comparisons.
@@ -516,10 +526,17 @@ Other than the fixed `registry.json` root, only external metadata references
 allocate record or index paths. Inline objects occupy no path of their own;
 local Version document descriptors allocate document paths. Metadata files
 describing different records or indexes MUST have
-distinct paths. Paths whose spellings differ only by case MUST NOT
-designate different mapping objects, because such mappings are ambiguous on
-case-insensitive filesystems. Several Versions MAY reference the same local
-document file using the same path and identical size/digest values. A
+distinct paths. For portable collision detection only, producers and
+consumers MUST compare storage paths using the Unicode 17.0.0 default
+case folding defined for [Core string equality](../../core/spec.md#filter-flag),
+without normalization. If distinct path strings fold to the same value,
+the producer MUST NOT use both and the consumer MUST report `invalid_package`
+when it encounters both. The consumer MUST use the original spelling for
+lookup, including
+[Git tree-entry comparison](git.md#revision-and-object-selection).
+
+Several Versions MAY reference the same local document file using the
+same path and identical size/digest values. A
 producer MUST NOT also allocate a document path to a metadata record or
 index.
 
@@ -529,9 +546,9 @@ rules][core-id]. Storage paths do not derive from the IDs and can represent
 Core-valid IDs that are not portable filenames. Changing a storage path
 does not resolve a case-insensitive sibling ID collision.
 
-If an implementation cannot represent the total path length or object count,
-it MUST report `limit_exceeded`. It MUST NOT truncate, normalize or replace
-an entity ID.
+An implementation MUST report `limit_exceeded` if it cannot represent a
+conforming path length or object count. It MUST NOT truncate, normalize or
+replace an entity ID.
 
 A producer can place external objects under directories such as `records/`,
 `indexes/` and `documents/`, using distinct names such as `records/n1a.json`.
@@ -547,9 +564,9 @@ mark, duplicate keys or non-JSON numbers. An inline record or index is part of
 its containing file and follows that file's JSON rules. Each record and index
 has `format: "xregistry-document-tree"` and `formatversion: "1"`, including
 an inline one.
-For an inline object, the consumer MUST check that its `format` and
-`formatversion` match the containing object before checking version support
-for the inline object. The consumer MUST report `invalid_package` for a
+The consumer MUST compare an inline record's or index's `format` and
+`formatversion` with those of the enclosing record or index before checking
+support for the inline version. It MUST report `invalid_package` for a
 mismatch, even if the inline object's version is unknown. Otherwise, the
 consumer MUST report `unsupported_version` for an unknown `formatversion`.
 
@@ -568,19 +585,23 @@ when assembling a Core response, as described in
 | `meta`, alias | `<RESOURCE>id` and `xref`; no other metadata besides `xid`. |
 | `version` | `<RESOURCE>id`, `versionid`, `epoch`, `createdat`, `modifiedat`, `ancestorid`, `isdefault`. |
 
-All identifiers MUST agree with the full typed XID and model singular names.
+The consumer MUST check the Group, Resource and Version IDs present in
+`entity` against the corresponding decoded components of `entity.xid`.
+It uses the model's singular names for Group and Resource ID fields.
+The Registry's `registryid` does not occur in its XID, `/`.
 For example, `/documents/main/assets/item/versions/v1` identifies Version
 `v1` of asset `item`, not a Version globally named `v1`. `meta` and `versions`
-are literal Core path components. Group and Resource type names MUST be
-validated against the captured model. Resource and Version extension metadata
-MUST stay on the entity to which the model assigns it.
+are literal Core path components. The consumer MUST validate Group and
+Resource type names against the captured model. The producer MUST store
+Resource and Version extensions on the entities to which
+[Model assigns them](../../core/model.md#groupsstringresourcesstringattributes).
 
 Storage metadata MUST omit `self`, `shortself`, `metaurl` and
 `defaultversionurl`. It MUST also omit collection navigation/counts, nested
 entity collections, and Version `formatvalidated`, `compatibilityvalidated`,
 and their reason attributes.
-For a Resource model with `hasdocument: true`, it MUST NOT contain inlined
-`<RESOURCE>` or `<RESOURCE>base64` document content.
+For a Resource type with `hasdocument: true`, the Version record's `entity`
+MUST NOT contain inlined `<RESOURCE>` or `<RESOURCE>base64` document content.
 
 These omissions do not extend to other Core or extension data.
 On a metadata-only Resource, a model-admitted attribute named `<RESOURCE>`
@@ -622,12 +643,12 @@ It is unrelated to the `external` document descriptor kind.
 The consumer MUST check that the reference and target have the same
 `kind`. It MUST compare the reference's `xid` with the target record's
 `entity.xid` or the target index's top-level `xid`. It splits each XID
-at literal `/` separators and decodes each component once as UTF-8.
+at literal `/` separators and percent-decodes each component once as UTF-8.
 The decoded components MUST match exactly, including case, and satisfy
-Core's ID rules and the typed path. The consumer MUST report
+[Core's ID rules][core-id] and the typed path. The consumer MUST report
 `invalid_package` for invalid components or a kind or XID mismatch.
-For example, `%62` and `b` in the
-same component match, but `%42` and `b` do not. The consumer does not
+For example, `%62` and `b` in the same component match, but `%42` and `b`
+do not. The consumer does not
 rewrite either stored XID. The target's role does not depend on its
 directory name, file extension or nesting position. An empty file is
 not a metadata record or index.
@@ -674,11 +695,12 @@ For example, this complete empty index is valid:
 ```
 
 Version indexes MUST include all locally owned Versions. An ordinary
-Resource MUST have at least one Version. Exactly one MUST have
-`isdefault: true`, and its `versionid` MUST match the owning Resource
-Meta's `defaultversionid`. [Core's `ancestorid` rules][core-ancestorid]
-govern lineage. The Version index MUST include the Versions referenced by
-its members' `ancestorid` values.
+Resource MUST have at least one Version. Exactly one Version MUST have
+`isdefault: true`. The consumer MUST check that the owning Resource's
+[Meta `defaultversionid`](../../core/spec.md#defaultversionid-attribute)
+identifies that Version in the index. It MUST check each consumed Version's
+`ancestorid` against the same index under
+[Core's lineage rules][core-ancestorid].
 An alias MUST NOT own a Version index, including a fabricated empty index.
 
 ## Model and Capabilities
@@ -688,12 +710,14 @@ including `ximportresources` provenance. `entity.model`, when supplied, MUST
 be the full Core model, not a compact source relabeled as a full model.
 It MUST agree with the source, its resolved includes and the captured data.
 
-If the source contains
+If `entity.modelsource` contains
 [`$include` or `$includes`](../../core/model.md#includes-in-the-xregistry-model-data),
-the Registry record MUST
-also contain `resolvedmodelsource`. That object is the compact source after
-those includes were evaluated at capture time, but before implicit Core
-definitions and `ximportresources` expansion.
+the producer MUST store the include expansion that established the
+captured Registry model in the Registry record's `resolvedmodelsource`.
+This is the compact source before adding implicit Core definitions or
+expanding `ximportresources`. If the producer cannot recover that expansion,
+it MUST NOT claim a conforming capture. It MUST NOT re-fetch mutable
+includes to reconstruct it.
 
 The resolved source MUST be self-contained and preserve
 [Resource type sharing](../../core/model.md#reuse-of-resource-definitions).
@@ -708,12 +732,17 @@ available through
 copy supplies storage context without establishing a second authoritative
 domain model.
 
-When includes are absent, `resolvedmodelsource` is OPTIONAL and, if present,
-MUST equal `entity.modelsource`. Model reads expose the original source,
-available resolved source and available full model.
+When `entity.modelsource` does not contain includes, `resolvedmodelsource`
+is OPTIONAL and, if present, MUST equal `entity.modelsource`.
 
-When interpreting a compact source, the consumer MUST apply Core defaults.
-It MUST NOT silently infer type sharing from structural similarity.
+For a [`model` read](../federation/spec.md#read-operations), the consumer
+MUST return the
+[full interpreted model](../../core/model.md#retrieving-the-registry-model)
+as `model`. If the Registry record omits `entity.model`, the consumer
+derives it from `resolvedmodelsource` when the source contains includes,
+or from `entity.modelsource` otherwise. It MUST apply Core defaults, add
+implicit Core definitions and expand `ximportresources`. It MUST NOT infer
+type sharing from structural similarity.
 
 Model results MUST preserve `modelbase` when present. Registry metadata
 envelopes retain `snapshot` and available `source` outside `entity`. These
@@ -722,14 +751,16 @@ are capture context, not new Core attributes.
 `entity.capabilities` MUST describe access to this snapshot, not copy
 upstream declarations of write or filtering capabilities that the selected
 binding cannot implement.
-It MUST include Core's `available` map. The bindings are read-only.
+It MUST include
+[Core's `available` map](../../core/spec.md#available-capability).
+The bindings are read-only.
 
-`entity.capabilities` also carries the
+`entity.capabilities` can also carry the
 [resolution-owner signal](../federation/spec.md#signaling-who-performs-resolution).
 A stored combined view declares `federation.resolution: "producer"` there,
 so a consumer does not repeat the producer's catalog resolution. If the
-entire `federation` capability is absent, the consumer uses `consumer`
-resolution. A present capability follows the linked rules. Resolution
+enabled capabilities omit `federation`, the consumer uses `consumer`
+resolution. Otherwise the consumer applies the linked rules. Resolution
 ownership is independent of snapshot completeness.
 
 Captured source information MAY appear in the Registry record's `source`
@@ -747,27 +778,33 @@ Each Version record MUST have exactly one `document` descriptor:
 | `external` | `uri` | Explicit external domain-document reference. |
 | `none` | No others | The Resource model has `hasdocument: false`. |
 
+Under [Federation's snapshot rules][snapshots],
+the producer MUST preserve known reference bases and content integrity
+descriptors. Omission of this information means it was unavailable.
+
 For a local document, OPTIONAL `base` supplies the base URI used to resolve
 relative links inside that document. If the file was copied from an external
 location, OPTIONAL `origin` records that original location. The copied
-Version no longer has a `<RESOURCE>url`, because its document is now local.
+Version omits `<RESOURCE>url` because its document is local.
 
 Both `base` and `origin`, when present, MUST be absolute URIs without embedded
 credentials.
 
-For `external`, `uri` MUST equal the Version's `<RESOURCE>url` exactly.
-A relative URI MUST have an explicit absolute `base` on this descriptor.
+For `external`, `document.uri` MUST equal the Version's
+`entity.<RESOURCE>url` exactly. A relative URI MUST have an explicit
+absolute `document.base` on this descriptor.
 Neither the containing file, catalog URL, Git repository URL nor `source.uri`
 is an implicit base.
 
-The OPTIONAL `size` and `sha256` fields record the external document's byte
-count and digest as a pair.
-If those fields are present and a consumer retrieves the content, it MUST
-check both. An external locator does not create a metadata alias.
+The OPTIONAL `document.size` and `document.sha256` record the external
+document's byte count and digest as a pair. An omitted pair does not mean
+zero bytes. When retrieving content with this pair, the consumer MUST
+check both values and report `integrity_error` for a mismatch.
+An external locator does not create a metadata alias.
 
 A Version referencing a document MUST identify either local bytes or an
-explicit external location. If a referenced local file is missing, the
-consumer MUST report `invalid_package` rather than return an empty document.
+explicit external location. The consumer MUST report `invalid_package`
+for a missing referenced local file.
 
 A zero-byte local document MUST reference an actual zero-byte file, with
 `size: 0` and SHA-256
@@ -783,9 +820,9 @@ model-admitted metadata named `<RESOURCE>`, `<RESOURCE>base64` or
 `<RESOURCE>url` as metadata. Consumers MUST NOT decode or dereference it as
 document content.
 
-A document request for such a Resource or one of its Versions MUST produce
-`unsupported_operation`.
-A present zero-byte document is a different case.
+For a `document` request to such a Resource or Version, the consumer MUST
+report `unsupported_operation` before resolving an alias. This differs
+from a present zero-byte document.
 
 ## Reads and Core Document View
 
@@ -808,19 +845,20 @@ are such limits, in addition to file count and byte limits.
 
 The following table describes abstract results, not a common wire envelope.
 The `entity` and `collection` rows define document-view metadata envelopes;
-the other rows describe the result data. The reader keeps storage and
+the other rows describe the result data. The consumer reports storage and
 transport context separate from Core metadata:
 
 | Operation | Envelope and materialization |
 | --- | --- |
 | `entity` | `kind` and `entity`, with descendant metadata recursively inlined and domain bytes excluded. |
 | `collection` | `kind: "collection"`, `xid`, `complete: true`, and `entities`, a Core collection map. |
-| `model` | Original `modelsource`, available `resolvedmodelsource`, available full `model`, and `modelbase` when present. |
+| `model` | Full interpreted `model`, original `modelsource`, and `resolvedmodelsource` and `modelbase` when present. |
 | `capabilities` | The captured snapshot access capabilities. |
 | `document` | Exact bytes, or an explicit external descriptor subject to caller policy. |
 
-Every materialized entity's `self` MUST locate that entity in the returned
-envelope using the [RFC 6901 fragment form](https://www.rfc-editor.org/rfc/rfc6901#section-6).
+Every [materialized entity's `self`](../../core/spec.md#self-attribute)
+MUST locate that entity in the returned envelope using the
+[RFC 6901 fragment form](https://www.rfc-editor.org/rfc/rfc6901#section-6).
 For example, a standalone Version has `self: "#/entity"`. Collection
 members begin at `#/entities/<ID>`. XIDs are not rewritten.
 
@@ -831,39 +869,46 @@ navigation.
 
 The consumer inlines all child metadata for Registry and Group results.
 For an ordinary Resource, it inlines `meta` and all Version metadata.
-The Resource's `metaurl` and `versionsurl` MUST locate those objects.
+The Resource's `metaurl` MUST locate its inlined Meta.
 The Meta's `defaultversionurl` MUST locate the inlined default Version.
 Under [Core's document-view rules][core-doc], the consumer MUST omit
 projected default-Version attributes from the Resource and `documenturl`
 from the returned entities. This does not alter the stored metadata or
 Version document descriptor.
 
-[Core's collection rules][core-collections-doc] determine when collection
-URLs and counts appear. When present, they MUST describe the materialized
-maps, including empty maps. The consumer does not generate an API `self`
-URL for this format.
+[Core's collection rules][core-collections-doc] permit omission of collection
+URLs and counts. When present, they MUST describe the materialized maps,
+including empty maps. For example, `versionsurl` identifies the inlined
+`versions` map and `versionscount` gives its size. The consumer does not
+generate an API `self` URL for this format.
 
 A standalone ordinary Meta result includes its selected default Version
 metadata in an envelope sibling, `related.defaultversion`. The Meta's
 `defaultversionurl` MUST be `#/related/defaultversion`, and that Version's
 `self` MUST locate the same object. This gives the local pointer a target
 without requiring an absolute URL to an undefined native API.
-An alias Meta has no such sibling and no default-Version attributes.
+For an alias Meta, the consumer omits that sibling and the default-Version
+attributes.
 
 Resource and Meta metadata reads follow Core's
 [`xref`](../../core/spec.md#cross-referencing-resources) and
 [document-view][core-doc] rules.
-Document-view alias Versions and alias Version collections MUST produce
-`unsupported_operation`, retaining Core's `cannot_doc_xref` diagnostic.
+For a document-view metadata request to an alias's Version or Versions
+collection, the consumer MUST report `unsupported_operation` and retain
+Core's [`cannot_doc_xref`](../../core/spec.md#cannot_doc_xref) diagnostic.
 
-A logical document request to an alias MAY read the one-hop target's selected
-document, independently of document-view metadata. It MUST NOT follow a
-second alias. If no one-hop target document exists, the document request
-returns `not_found`. That does not make the source's minimal metadata invalid.
+For a document-bearing Resource, the consumer MAY support `document`
+reads through one local alias hop. If it does not support that operation,
+it reports `unsupported_operation`. Otherwise, it MUST NOT follow a second
+alias. It reports `not_found` if the one-hop target does not exist or is
+itself an alias. Policy, retrieval, integrity and missing internal file failures
+have their own [outcomes](#completeness-and-integrity).
 
-Resource document requests use `meta.defaultversionid`. Explicit Version
-requests use exactly the requested Version ID. A snapshot revision, index
-position or highest Version string MUST NOT override the Core default.
+For a Resource request, the consumer uses the supplying Resource's Meta
+`defaultversionid`. For an explicit Version request it uses exactly the
+requested Version ID. For an alias, the supplying Resource is the one-hop
+target. The consumer MUST NOT substitute a snapshot revision, index
+position or highest Version string for the Core default.
 
 The following table shows what each operation returns for an alias.
 These results are not additional stored records:
@@ -871,13 +916,13 @@ These results are not additional stored records:
 | Request to an alias | Result |
 | --- | --- |
 | `entity` on the Resource or its Meta | Minimal source identity. The Resource's Meta retains `xref`, not target metadata. |
-| `collection` on its `versions` | `unsupported_operation`, retaining Core [`cannot_doc_xref`](../../core/spec.md#cannot_doc_xref). |
-| `document` on the logical Resource, if one-hop document reads are supported | The one-hop target's selected bytes, when available. |
-| `document` when the target is absent or itself an alias | `not_found`. The source metadata still exists. |
+| `entity` on an alias Version or `collection` on the alias's `versions` | `unsupported_operation`, retaining Core `cannot_doc_xref`. |
+| `document` on a metadata-only type or without one-hop support | `unsupported_operation` before target lookup. |
+| Supported `document` on a document-bearing alias Resource or Version | The target's default or explicitly requested Version's bytes or external descriptor. |
+| Supported `document` when the one-hop target is absent or itself an alias | `not_found`. The source metadata still exists. |
 
-Resource label selection uses effective default-Version metadata, applying
-one-hop alias semantics where applicable. It does not inspect only the reduced
-storage Resource object. Selection MUST use the
+The consumer selects Resources using effective default-Version metadata,
+applying one-hop alias semantics where applicable. It MUST use the
 [federation label comparator](../federation/spec.md#selectors)
 over the complete collection, and return `not_found` or `ambiguous` as
 appropriate.
@@ -912,8 +957,12 @@ copying every Registry mentioned by a catalog or following links inside
 domain documents.
 
 A full-graph validator is OPTIONAL and checks every referenced object.
-A selective read validates only its visited path. The consumer MUST NOT
-report that read as an independent audit of unvisited graph closure.
+For each opened metadata file, the consumer MUST validate the entire file,
+including all inline records and indexes, even those outside the requested
+path. The consumer MUST report `invalid_package` for malformed records or
+indexes unless a more specific outcome applies. A selective read does not
+require opening unrelated referenced files. The consumer MUST NOT report
+that read as an independent audit of unvisited graph closure.
 
 Consumers MUST verify the length and SHA-256 of every internally referenced
 file they open before parsing or returning its bytes. An inline object has
@@ -923,14 +972,16 @@ operation.
 Their SHA-256 identifies that root serialization, not universal semantic
 identity or publisher authenticity.
 
-Every external descendant is pinned transitively by its parent's
-reference, and every inline descendant by its containing file. Newly
-published states MUST be complete without
-replaying a prior snapshot. Shared content reuse does not relax closure.
+The root pins separate metadata files and local document bytes through
+their references. For an external document, it pins the locator and any
+supplied integrity pair, not arbitrary bytes retrieved later. Newly
+published states MUST be complete without replaying a prior snapshot.
+Shared content reuse does not relax closure.
 
 The consumer MUST report `invalid_package` for missing indexed objects,
-invalid kinds, invalid model types, or inconsistent defaults. It MUST
-report `not_found` for an absent requested XID and `integrity_error` if
+invalid kinds, invalid model types or inconsistent defaults. It MUST
+report `not_found` for an absent requested member unless the model or a
+reference requires that member. It MUST report `integrity_error` if
 complete, stable bytes do not match the descriptor's size or digest.
 For File reads, the consumer applies the
 [File binding's consistency rules](file.md#containment-and-concurrent-changes)
@@ -965,15 +1016,16 @@ its access policy and use only credentials authorized for that destination.
 
 ## References
 
-- [xRegistry Core 1.0-rc4](../../core/spec.md).
-- [xRegistry Model 1.0-rc4](../../core/model.md).
+- [xRegistry Core](../../core/spec.md) and [Model](../../core/model.md),
+  repository revision of this draft.
 - [xRegistry HTTP document/metadata distinction](../../core/http.md#resource-metadata-vs-resource-document).
 - [Shared federation contract](../federation/spec.md).
 - [JSON Pointer, RFC6901](https://www.rfc-editor.org/rfc/rfc6901).
 - [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/json-schema-core).
 
-[core-id]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#singularid-id-attribute
-[core-xid]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#xid-attribute
-[core-ancestorid]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#ancestorid-attribute
-[core-doc]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#doc-flag
-[core-collections-doc]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#collections-in-document-view
+[snapshots]: ../federation/spec.md#snapshots-and-completeness
+[core-id]: ../../core/spec.md#singularid-id-attribute
+[core-xid]: ../../core/spec.md#xid-attribute
+[core-ancestorid]: ../../core/spec.md#ancestorid-attribute
+[core-doc]: ../../core/spec.md#doc-flag
+[core-collections-doc]: ../../core/spec.md#collections-in-document-view

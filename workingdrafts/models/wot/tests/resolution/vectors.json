@@ -1183,5 +1183,59 @@
     "expect": {
       "error": "invalid-version"
     }
+  },
+  "070-core-id-not-found": {
+    "description": "A Core-valid replay selector need not be a SemVer number. The named Version is absent.",
+    "registry": [
+      {
+        "wotid": "urn:example:pump:v1",
+        "defaultversionsticky": false,
+        "defaultversionid": "1.0.0",
+        "versions": [
+          {
+            "versionid": "1.0.0",
+            "versionorigin": "authored",
+            "contentdigest": "sha256:0000000000000000000000000000000000000000000000000000000000000070"
+          }
+        ]
+      }
+    ],
+    "reference": {
+      "kind": "type",
+      "target": "urn:example:pump:v1"
+    },
+    "pin": {
+      "versionid": "abc"
+    },
+    "expect": {
+      "error": "not-found"
+    }
+  },
+  "071-reserved-id-pin": {
+    "description": "The string request matches the ID grammar but is reserved by Core for Version IDs.",
+    "registry": [
+      {
+        "wotid": "urn:example:pump:v1",
+        "defaultversionsticky": false,
+        "defaultversionid": "1.0.0",
+        "versions": [
+          {
+            "versionid": "1.0.0",
+            "versionorigin": "authored",
+            "contentdigest": "sha256:0000000000000000000000000000000000000000000000000000000000000071"
+          }
+        ]
+      }
+    ],
+    "reference": {
+      "kind": "type",
+      "target": "urn:example:pump:v1"
+    },
+    "pin": {
+      "versionid": "request"
+    },
+    "expect": {
+      "error": "invalid-pin"
+    }
   }
 }

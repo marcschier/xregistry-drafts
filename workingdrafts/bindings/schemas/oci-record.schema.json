@@ -16,11 +16,19 @@
       "properties": {
         "mode": {"enum": ["embedded", "external", "metadata-only"]},
         "origin": {"type": "string", "format": "uri"},
-        "base": {"type": "string", "format": "uri"}
+        "base": {"type": "string", "format": "uri"},
+        "size": {"type": "integer", "minimum": 0},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "maxLength": 71}
       },
       "additionalProperties": false,
-      "if": {"properties": {"mode": {"enum": ["external", "metadata-only"]}}},
-      "then": {"not": {"anyOf": [{"required": ["origin"]}, {"required": ["base"]}]}}
+      "dependentRequired": {"size": ["digest"], "digest": ["size"]},
+      "if": {"properties": {"mode": {"const": "external"}}},
+      "then": {"properties": {"origin": false}},
+      "else": {
+        "properties": {"size": false, "digest": false},
+        "if": {"properties": {"mode": {"const": "metadata-only"}}},
+        "then": {"properties": {"origin": false, "base": false}}
+      }
     }
   },
   "additionalProperties": false,

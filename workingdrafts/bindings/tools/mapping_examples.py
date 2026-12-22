@@ -26,6 +26,7 @@ from workingdrafts.federation.tools.federation_examples import (
     resource_type,
     same_xid,
     select_label,
+    unicode_casefold,
     validate_profile,
     validate_xid,
     xid_parts,
@@ -332,7 +333,7 @@ class FileStore(_Store):
             with os.fdopen(os.open(path, flags), "rb") as stream:
                 _require(self._stamp(os.fstat(stream.fileno())) == stamp,
                          "File replaced during open", "inconsistent_snapshot")
-                _checked_path(path)
+                _checked_path(path, missing="inconsistent_snapshot")
                 data = stream.read(before.st_size + 1)
                 _require(self._stamp(os.fstat(stream.fileno())) == stamp,
                          "File changed during read", "inconsistent_snapshot")
@@ -340,7 +341,7 @@ class FileStore(_Store):
             raise _io_error(error, name, "inconsistent_snapshot") from error
         _require(len(data) == before.st_size, "File read was not stable",
                  "inconsistent_snapshot")
-        _require(self._stamp(_checked_path(path)) == stamp,
+        _require(self._stamp(_checked_path(path, missing="inconsistent_snapshot")) == stamp,
                  "File replaced after read", "inconsistent_snapshot")
         self._observed[name] = stamp
         return self._record_read(name, data)
@@ -399,7 +400,7 @@ class GitStore(_Store):
             "GIT_OPTIONAL_LOCKS": "0",
             "LC_ALL": "C",
         })
-        object_format = self._git("rev-parse", "--show-object-format").strip()
+        object_format = self._git("rev-parse", "--show-object-format", code="unavailable").strip()
         _require(object_format in (b"sha1", b"sha256"), "Unsupported Git object format",
                  "unsupported_version")
         self._algorithm = object_format.decode("ascii")
@@ -578,6 +579,26 @@ def _pointer(path, token):
     return path + "/" + quote(token.replace("~", "~0").replace("/", "~1"), safe="")
 
 
+def _model_attributes(template, supplied, names, collection=None, members=()):
+    """Substitute modeled names in Core's full-model example, then overlay source aspects."""
+    attributes = {}
+    for key, definition in template.items():
+        if collection and key in (collection, collection + "url", collection + "count"):
+            continue
+        name = names.get(key, key)
+        if name is not None:
+            attributes[name] = {**copy.deepcopy(definition), "name": name}
+    for member in members:
+        for suffix in ("", "url", "count"):
+            name = member + suffix
+            attributes[name] = {**copy.deepcopy(template[collection + suffix]), "name": name}
+    _require(isinstance(supplied, dict), "Invalid model attributes")
+    for name, definition in supplied.items():
+        _require(isinstance(definition, dict), "Invalid model attribute")
+        attributes[name] = {**attributes.get(name, {}), **copy.deepcopy(definition), "name": name}
+    return attributes
+
+
 class DocumentTree:
     """Schema-checked selective reads and explicit Core metadata assembly.
 
@@ -703,8 +724,8 @@ class DocumentTree:
                     continue
                 target = item["inline"]
                 _require(isinstance(target, dict), "Inline reference target must be an object")
-                _require(target.get("format") == value["format"]
-                         and target.get("formatversion") == value["formatversion"],
+                _require(target.get("format") == current["format"]
+                         and target.get("formatversion") == current["formatversion"],
                          "Inline format or version differs from container")
                 _require(depth < self.max_inline_depth, "Inline nesting depth limit",
                          "limit_exceeded")
@@ -763,7 +784,7 @@ class DocumentTree:
 
     def _allocate(self, reference, namespace):
         href = _storage_name(reference["href"], namespace)
-        key = href.casefold()
+        key = unicode_casefold(href)
         identity = (
             href, namespace,
             None if namespace == "documents" else reference.get("kind"),
@@ -820,6 +841,12 @@ class DocumentTree:
                          "Wrong Meta reference")
                 self._reference(record["meta"], "records")
                 names = ["versions"] if record["collections"] else []
+                if "inline" in record["meta"]:
+                    meta = record["meta"]["inline"]["entity"]
+                    _require(bool(names) == ("xref" not in meta),
+                             "Versions collection disagrees with Meta")
+                    if names and "inline" in record["collections"][0]:
+                        self._check_default(meta, record["collections"][0]["inline"])
             elif kind == "meta" and "xref" in entity:
                 _require(set(entity) == {"xid", id_name, "xref"},
                          "Alias Meta contains target attributes")
@@ -884,6 +911,7 @@ class DocumentTree:
         _require(index["count"] == len(entries), "Index count disagrees with entries")
         self._ordered(entries)
         folded = set()
+        versions = {}
         for reference in entries:
             parts = xid_parts(reference["xid"])
             _require(parts[:-1] == xid_parts(index["xid"], collection=True) and reference["kind"] == expected
@@ -892,6 +920,41 @@ class DocumentTree:
             _require(parts[-1].casefold() not in folded, "Case-insensitive sibling collision")
             folded.add(parts[-1].casefold())
             self._reference(reference, "records")
+            if expected == "version" and "inline" in reference:
+                versions[parts[-1]] = reference["inline"]["entity"]
+        if expected == "version":
+            _require(entries, "Empty Version index")
+            defaults = sum(entity["isdefault"] for entity in versions.values())
+            _require(defaults <= 1 and (len(versions) < len(entries) or defaults == 1),
+                     "Invalid number of default Versions")
+            ids = {xid_parts(entry["xid"])[-1] for entry in entries}
+            for entity in versions.values():
+                _require(entity["ancestorid"] in ids, "Missing Version ancestor")
+            self._check_ancestry({key: value["ancestorid"] for key, value in versions.items()})
+
+    @staticmethod
+    def _check_ancestry(ancestors):
+        checked = set()
+        for version in ancestors:
+            visited = set()
+            current = version
+            while current in ancestors and current not in checked and ancestors[current] != current:
+                _require(current not in visited, "Version ancestor cycle")
+                visited.add(current)
+                current = ancestors[current]
+            checked.update(visited)
+
+    @staticmethod
+    def _check_default(meta, versions):
+        default = meta["defaultversionid"]
+        found = False
+        for entry in versions["entries"]:
+            selected = xid_parts(entry["xid"])[-1] == default
+            found |= selected
+            if "inline" in entry:
+                _require(entry["inline"]["entity"]["isdefault"] == selected,
+                         "Version default flag disagrees with Meta")
+        _require(found, "Default Version is missing from index")
 
     def _reference(self, reference, namespace):
         """Allocate external targets. An inline target allocates no file."""
@@ -924,11 +987,13 @@ class DocumentTree:
 
     def _admit(self, value, name, data):
         """Check one verified file and every inline object it contains."""
-        checked = {(name, ""): self._check(value)}
+        checked = {(name, ""): value}
         for reference, pointer in self._contained.pop(name):
-            target = self._check(reference["inline"])
+            target = reference["inline"]
             self._agree(reference, target)
             checked[(name, pointer + "/inline")] = target
+        for item in reversed(checked.values()):
+            self._check(item)
         self._objects.update(checked)
         self._files[name] = data
 
@@ -996,9 +1061,7 @@ class DocumentTree:
             return resource, meta, None
         _require(len(resource["collections"]) == 1, "Ordinary Resource lacks Versions")
         versions = self._read_ref(resource["collections"][0])
-        default_xid = xid + "/versions/" + quote(meta["entity"]["defaultversionid"], safe="-._~")
-        _require(any(same_xid(r["xid"], default_xid) for r in versions["entries"]),
-                 "Default Version is missing from index")
+        self._check_default(meta["entity"], versions)
         return resource, meta, versions
 
     def _one_hop(self, xid):
@@ -1140,10 +1203,47 @@ class DocumentTree:
         self.store.finish()
         return result
 
+    def _interpreted_model(self):
+        # Reuse Core's complete single-Group, single-Resource attribute definitions.
+        path = Path(__file__).resolve().parents[3] / "core" / "sample-model-full.json"
+        core = _parse_json(path.read_bytes(), path.name)
+        group_template = core["groups"]["dirs"]
+        resource_template = group_template["resources"]["files"]
+        full = copy.deepcopy(self.modelsource)
+        full["attributes"] = _model_attributes(
+            core["attributes"], full.get("attributes", {}), {}, "dirs", self.groups,
+        )
+        for name, group in full.get("groups", {}).items():
+            group["plural"] = name
+            group.pop("ximportresources", None)
+            resources = self._resources(name)
+            group["attributes"] = _model_attributes(
+                group_template["attributes"], group.get("attributes", {}),
+                {"dirid": group["singular"] + "id"}, "files", resources,
+            )
+            group["resources"] = {}
+            for plural in resources:
+                source = self._definition(f"/{name}/_/{plural}/_")
+                resource = {**resource_template, **copy.deepcopy(source), "plural": plural}
+                singular = resource["singular"]
+                names = {"fileid": singular + "id"}
+                for suffix in ("", "url", "base64"):
+                    names["file" + suffix] = singular + suffix if resource["hasdocument"] else None
+                if not resource["hasdocument"]:
+                    names["documenturl"] = None
+                for field in ("attributes", "resourceattributes", "metaattributes"):
+                    resource[field] = _model_attributes(
+                        resource_template[field], source.get(field, {}), names,
+                    )
+                group["resources"][plural] = resource
+        return full
+
     def model(self):
         result = {"modelsource": copy.deepcopy(self.root["entity"]["modelsource"])}
         if "model" in self.root["entity"]:
             result["model"] = copy.deepcopy(self.root["entity"]["model"])
+        else:
+            result["model"] = self._interpreted_model()
         if "resolvedmodelsource" in self.root:
             result["resolvedmodelsource"] = copy.deepcopy(self.root["resolvedmodelsource"])
         if "modelbase" in self.root:
@@ -1170,13 +1270,7 @@ class DocumentTree:
                     for child in versions["entries"]:
                         version = self.read_record(child["xid"])["entity"]
                         ancestors[version["versionid"]] = version["ancestorid"]
-                    for version in ancestors:
-                        visited = set()
-                        current = version
-                        while ancestors[current] != current:
-                            _require(current not in visited, "Version ancestor cycle")
-                            visited.add(current)
-                            current = ancestors[current]
+                    self._check_ancestry(ancestors)
             if record["kind"] == "version" and record["document"]["kind"] == "local":
                 self._bytes(record["document"])
                 counts["documents"] += 1
@@ -1262,7 +1356,7 @@ def encode_tree(records, documents, *, inline=False, paths=None, document_paths=
     owners = {}
 
     def store(name, data, role):
-        key = name.casefold()
+        key = unicode_casefold(name)
         shared = (role == "document" and owners.get(key) == (name, role)
                   and files[name] == data)
         _require(key not in owners or shared, "Duplicate fixture path")
@@ -1363,6 +1457,14 @@ def example_records(example):
                 record["document"] = {"kind": "none"}
             elif "url" in value:
                 record["document"] = {"kind": "external", "uri": value["url"]}
+                if "base" in value:
+                    record["document"]["base"] = value["base"]
+                if "size" in value or "digest" in value:
+                    digest = value.get("digest")
+                    _require("size" in value and isinstance(digest, str)
+                             and re.fullmatch(r"sha256:[0-9a-f]{64}", digest),
+                             "External document requires paired size and SHA-256")
+                    record["document"].update(size=value["size"], sha256=digest[7:])
             else:
                 record["document"] = {
                     "kind": "local",

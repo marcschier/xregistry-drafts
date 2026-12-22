@@ -5,7 +5,7 @@
 <!-- words: capabilitiesoffered contentlocation setdefaultversionid txid xregtxid -->
 <!-- words: assetid protver stat upsert -->
 <!-- words: maxchunkbytes maxcontrolbytes nextoffset ywi -->
-<!-- words: registryuri -->
+<!-- words: documenturl registryuri -->
 
 ## Abstract
 
@@ -51,16 +51,18 @@ interpreted as described in [RFC 2119][rfc2119].
 
 The [Core specification][core], [HTTP correspondence][http-api],
 [Events][events] and [Pagination][pagination] use the same revision,
-`3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71`. The binding's RPC
-`__protVer` remains `1.0`.
+`3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71`. The RPC `__protVer` value
+is `1.0`.
 
-Clients use the request and response mechanism in [MQTT 5.0][mqtt5]
-Section 4.10 to exchange xRegistry messages. The client publishes a request
-with a Response Topic. The Registry publishes the reply to that topic with the
-same Correlation Data as the request so the client can match them. This binding
-defines the request and reply topics, properties, and payloads. Message
-delivery is a deployment concern. Only a collection `read` can request
-[pages](#a4-native-collection-pagination), each as a separate read.
+In [MQTT 5.0][mqtt5] terminology (Sections 1.2 and 4.10), the broker is
+the MQTT Server. The xRegistry client and the serving Registry are MQTT
+Clients acting as Requester and Responder, respectively. The client
+publishes a request with a Response Topic. The Registry publishes the
+reply to that topic with the request's Correlation Data so the client can
+match them. This binding defines the request and reply topics, properties,
+and payloads. Message delivery is a deployment concern. Only a collection
+`read` can request [pages](#a4-native-collection-pagination), each as a
+separate read.
 
 ## Advertisement
 
@@ -70,14 +72,15 @@ form `mqtts://host[:port]`, with no user information, path, query, or
 fragment. An explicit port MUST fall between 1 and 65535 inclusive. The
 client MUST use port 8883 when the URI omits the port. The endpoint
 identifies the broker, not an xRegistry entity or a document retrieval
-URL. `mqtts` requires
-MQTT over TLS; see [Security and Reply Limits](#security-and-reply-limits).
+URL. `mqtts` requires MQTT over TLS as specified in
+[Security and Reply Limits](#security-and-reply-limits).
 
-The `parameters` object MUST contain a `topicbase` string. Its value
-MUST be a concrete MQTT Topic Name: nonempty, representable as an MQTT
-UTF-8 Encoded String, and containing neither `+` nor `#`. Its levels
-MUST NOT be empty or equal to `.` or `..`. The base and
-`/capabilities/read` suffix combined MUST fit in an MQTT UTF-8 Encoded
+The `parameters` object MUST contain a `topicbase` string. Its value MUST
+be a concrete Topic Name under [MQTT 5.0][mqtt5] Sections 1.5.4 and 4.7:
+nonempty, representable as an MQTT UTF-8 Encoded String, and containing
+neither `+` nor `#`. In this binding, the topic base's levels MUST NOT be
+empty or equal to `.` or `..`. The base and `/capabilities/read`
+suffix combined MUST fit in an MQTT UTF-8 Encoded
 String. The client MUST use the base as supplied, without percent-decoding
 or treating it as a Topic Filter or XID. The broker and base select one
 exposed Registry view: the entities and collections made available under
@@ -85,17 +88,23 @@ that base and interpreted under that view's model. The
 [request topic](#request-topics-and-validation) selects an operation
 and its address within that Registry.
 
-The resolver MUST validate common advertisement fields and apply caller
-policy as part of [catalog selection][selection]. The resolver MUST check
-the parameter names after selecting an advertisement and before contacting
-the broker. The resolver MUST report `unsupported_operation` for a key
-other than `topicbase`. It MUST report `invalid_package` for a missing or
-invalid `topicbase` if there are no unknown parameter names, under the
-[Registry catalog error rules][catalog-errors]. These are selection
-failures, not PUBLISH replies.
+Under [catalog selection][selection], the resolver MUST validate every
+advertisement's common fields before filtering. It reports `invalid_package`
+for a malformed endpoint, including one with embedded credentials. It
+applies caller policy before ranking and MUST NOT contact a denied broker.
+After selecting the advertisement and before contacting the broker, the
+resolver MUST check the parameter names first. It MUST report
+`unsupported_operation` for any key other than `topicbase`. Otherwise, it
+MUST report `invalid_package` for a missing or invalid `topicbase` under
+the [Registry catalog error rules][catalog-errors]. If parameter validation
+fails, the resolver MUST NOT remove an unknown parameter and retry or try
+another advertisement. These are selection failures, not PUBLISH replies.
 
 A client can also obtain the broker URI and topic base through local
 configuration. The Registry API works without catalog discovery.
+
+This advertisement selects the broker and topic base used in the read
+examples. The client uses port 8883 because the endpoint omits the port:
 
 ```json
 {
@@ -109,7 +118,8 @@ configuration. The Registry API works without catalog discovery.
 
 ## MQTT PUBLISH Properties
 
-The table defines the properties for MQTT RPC requests and replies.
+The table defines this binding's requirements for the PUBLISH properties
+in [MQTT 5.0][mqtt5] Section 3.3.2.3 on RPC requests and replies.
 Names and literal values are case-sensitive. `__stat` is a User
 Property, not an MQTT Reason Code.
 
@@ -122,10 +132,20 @@ Property, not an MQTT Reason Code.
 | Payload Format Indicator | REQUIRED for a nonempty payload: `1`. MUST be absent for an empty payload. | REQUIRED for `200`: `1`. MUST be absent for every other status. |
 | User Property `__protVer` | REQUIRED: `1.0` exactly once, including for an empty payload. | REQUIRED for `200`: `1.0` exactly once. The Registry MUST omit it for other statuses. |
 | User Property `__stat` | MUST be absent. | REQUIRED: exactly one [reply status](#reply-status). |
+| User Property `xregtxid` | The client MUST omit it. | The Registry SHOULD include it once for `200`, whether the reply contains `result` or `error`. The Registry MUST omit it for other statuses. |
 
 The client MUST encode a nonempty request payload as UTF-8 JSON.
-The Registry applies the [request validation order](#request-topics-and-validation)
-before processing the operation.
+Before processing the operation, the Registry applies the
+[request validation order](#request-topics-and-validation).
+
+The `xregtxid` User Property carries the transaction ID whether or not the
+interaction generates [events](#registry-events). If present, the ID MUST
+appear in exactly one such property and MUST satisfy the
+[Core transaction ID constraints][core-txid].
+All transaction IDs for the same interaction MUST match,
+including `error.txid`. The client MUST reject a reply as an xRegistry
+outcome if the property is repeated, empty, present on a non-`200` reply,
+or observably inconsistent with another ID for that interaction.
 
 ### Reply Status
 
@@ -195,11 +215,12 @@ and encoding rules. A Registry MUST NOT dispatch
 a request to more than one view; deployments sharing a broker MUST avoid
 overlapping request routes.
 
-In request and reply payloads, the receiver MUST reject duplicate member
-names in binding-defined JSON objects before collapsing object members.
-This includes `flags`, `page`, document wrappers, `result`, `error`,
-and origin objects. It does not redefine Core processing of entity
-metadata or mutation objects, and does not apply to opaque domain bytes.
+The Registry MUST check requests and the client MUST check replies for
+duplicate member names in binding-defined JSON objects before collapsing
+object members. Each MUST reject duplicates, including those in `flags`,
+`page`, document wrappers, `result`, `error`, and origin objects. These
+checks do not redefine Core processing of entity metadata or mutation
+objects and do not apply to opaque domain bytes.
 
 For a request delivered under its base, the Registry MUST NOT send any
 reply unless it has an authorized reply route and valid Correlation Data.
@@ -208,8 +229,10 @@ checks, the Registry MUST validate the envelope and payload in this order:
 
 1. The Registry checks structural envelope requirements. It reports `400`
    for a missing or repeated `__protVer`, a forbidden request `__stat`
-   or `xregtxid`, or another structural violation. A nonempty payload
-   needs both content properties. An empty payload permits neither.
+   or `xregtxid`, or another structural violation. The Registry MUST NOT
+   echo the request's `xregtxid` or disclose its value in an error reply.
+   A nonempty payload needs both content properties. An empty payload
+   permits neither.
 2. The Registry reports `505` if the single `__protVer` value is
    unsupported. Otherwise it checks the supplied content property
    values and reports `415` if it does not support them. It reports
@@ -229,7 +252,7 @@ if it can send a reply. For failures in steps 3 through 5, it MUST send
 a conforming `200` [error reply](#reply-payload) when one fits. A
 request outside the configured base is not addressed to this Registry.
 
-For a request with no arguments, the client MAY send an empty payload or
+If the request does not need arguments, the client MAY send an empty payload or
 `{}`. The Registry MUST treat both forms as equivalent when they meet the
 [request property rules](#mqtt-publish-properties).
 
@@ -243,10 +266,10 @@ in [Annex A](#annex-a-correspondence-to-the-xregistry-http-binding-normative).
 
 The client MUST check member presence, absence, and constraints when
 it can determine which rules apply from the request, the reply, and
-other facts available to it. For example, a `200` result
-without `page` for an explicitly paginated collection read, or
-without `order` for a paginated or explicitly sorted collection
-read, does not establish an xRegistry outcome. Duplicate-member checks
+other facts available to it. For example, a `200` result without
+`result.page` for an explicitly paginated collection read, or without
+`result.order` for a paginated or explicitly sorted collection read,
+does not establish an xRegistry outcome. Duplicate-member checks
 apply even to allowed member names.
 
 The client MUST reject a reply if an object defined by this binding
@@ -260,16 +283,18 @@ catalog, or opaque document bytes. An object in a map still follows
 its own shape rules.
 
 A `200` reply MUST contain one UTF-8 JSON object with exactly one member,
-`result` or `error`, whose value is an object. `error` MUST contain `code`.
-Its value is the string name of an applicable [Federation error][errors]
-or [Core error][core-errors], not an HTTP status code. The Registry MUST
-use Federation's `unsupported_operation` for an unsupported operation
-and Core's `mismatched_epoch` for a failed epoch check.
-The `error` object MAY contain `message`, a diagnostic string
-that does not disclose credentials. It MAY also include the Core error
-fields `type`, `title`, `detail`, `subject`, `args`, `txid`, and
-`source`, and extension fields permitted by
-[Core error processing][core-errors].
+`result` or `error`, whose value is an object. This binding defines an
+abbreviated MQTT projection of an error. The Registry MUST put the string
+name of the applicable [Federation error][errors] or [Core error][core-errors]
+in `error.code`, not the HTTP status. It MUST use Federation's
+`unsupported_operation` for an unsupported operation and Core's
+`mismatched_epoch` for a failed epoch comparison.
+
+The Registry MAY include `error.message`, a diagnostic string that does
+not disclose credentials. It MAY include `type`, `title`, `detail`,
+`subject`, `args`, `txid`, `source`, and permitted Core extension fields
+in `error`. This projection does not change the requirements for the
+underlying error in [Core Error Processing][core-errors].
 
 A conforming `200` reply with an `error` reports failure for the
 execution that produced it. If the operation runs twice, a conditional
@@ -285,41 +310,43 @@ reply does not establish an xRegistry outcome, such as a Federation
 
 This section applies to
 [Registry API results](#annex-a-correspondence-to-the-xregistry-http-binding-normative).
-The Registry MAY include `origin` in a result and MAY include
-`memberorigins` in a collection result with or without `origin`, subject
-to the requirements below. If the Registry includes `memberorigins`, it
-MUST use exactly the keys in the returned collection `value`. For a page
-or collection mutation, these are the keys of the returned subset.
-The Registry MUST omit `memberorigins` from non-collection results.
+The Registry MAY include `result.origin`. For a collection `read`, `update`
+or `upsert` that returns a member map, it MAY include `result.memberorigins`
+with or without `result.origin`, subject to the requirements below.
+When present, `result.memberorigins` MUST have exactly the keys of
+`result.value`, including when the result is a page or a processed subset.
+The Registry MUST omit `result.memberorigins` from all other results,
+including a `delete` with `result.value: null`.
 
-A producer-resolved Federation view MUST provide `origin` for each
-successful read result and `memberorigins` for each collection read
-result, including every returned page. For a collection mutation, the
-Registry MAY include `memberorigins` for exactly the returned member keys.
-The collection's origin identifies the exposed collection view; it does not
-replace the origin of each member.
+For a producer-resolved Federation view, the serving Registry MUST include
+`result.origin` in every successful read result and `result.memberorigins`
+in every collection read result, including each page. The collection's
+origin identifies the exposed collection view. Each
+`result.memberorigins[ID]` identifies the origin of the member with that ID.
 
-An origin object contains `source`, `selectedxid`, `revision`, and
-OPTIONAL `registryuri`.
+The following fields apply to both `result.origin` and each
+`result.memberorigins[ID]`. Each origin object contains `source`,
+`selectedxid`, `revision`, OPTIONAL `registryuri` and, if the serving
+Registry used a catalog to select the source, `catalog`.
 `source` is a nonempty opaque label for the selected Registry access
 context, scoped to the serving Registry's origin reporting. It is not
 a retrieval URI, a transferable or persistent identifier, or a trust
-assertion. `origin.selectedxid` is the selected entity XID or typed
+assertion. The origin's `selectedxid` is the selected entity XID or typed
 collection path in that context. For `model`, `modelsource`,
 `capabilities`, `capabilitiesoffered`, `export` and `discovery` service
 reads, the value is `/` in the supplying Registry context. For a
 domain-document result, it identifies the exact Version that supplied
-the bytes or locator. The same field rules apply within `memberorigins`.
+the bytes or locator.
 `revision` is a string identifying the
 [pinned immutable snapshot][snapshots] of the source Registry, or `null`
-when the source has no such pin. Before comparing revision identifiers,
+when the source does not have such a pin. Before comparing revision identifiers,
 the client MUST independently establish that both identifiers refer to the
 same source Registry and binding. A revision identifier is not a Core
 Version ID, a catalog-description Version ID, or a global equality test.
 Equal `registryuri` values alone do not establish that the revisions
 use the same binding context or revision scheme.
 
-The serving Registry MUST include the source's
+In each origin, the serving Registry MUST include the source's
 [`registryuri`](../federation/spec.md#registry-identity) unchanged when
 the source reported it and policy permits disclosure. Otherwise the
 serving Registry MUST omit it. This assertion can be compared across
@@ -336,14 +363,14 @@ In that object, `source` MUST be a nonempty opaque string identifying
 the catalog access context. It has the same serving-Registry reporting
 scope and constraints as the outer `source`: it is not a retrieval URI,
 a transferable or persistent identifier, or a trust assertion.
-`origin.catalog.selectedxid` is the XID of the catalog entry's description
-Version. `origin.catalog.advertisement` is the selected catalog candidate:
+Within each origin, `catalog.selectedxid` is the XID of the catalog entry's
+description Version. `catalog.advertisement` is the selected candidate:
 an [implicit HTTP advertisement][selection] or an explicit
-[advertisement array member][advertisements]. These names also
-apply to `catalog` inside each member origin. A client that selected
-the serving Registry through its own catalog retains that selection
-separately. Origin data is not part of a Core entity's metadata. MQTT
-correlation and expiry do not establish an immutable snapshot.
+[advertisement array member][advertisements]. The client retains the
+catalog selection it made to reach the serving Registry separately from
+the serving Registry's selection. Origin data is not part of a Core
+entity's metadata. MQTT correlation and expiry do not establish an
+immutable snapshot.
 
 The client MUST validate the origin fields it can check and reject a
 reply if known facts about the serving Registry's catalog selection
@@ -361,10 +388,11 @@ encoding. `""` denotes zero bytes, not a missing document.
 The client MUST encode `body.document.contenttype` as a JSON string if it
 includes that member. The serving Registry MUST do the same for
 `result.value.document.contenttype`. [Core's `contenttype` clause][media-type]
-supplies the media-type recommendation. The Registry MUST report
-`bad_request` for a non-string request value, including `null`. The
-client MUST reject a reply with a non-string wrapper value as an
-xRegistry outcome.
+supplies the media-type recommendation. During shape validation, the
+Registry MUST report `bad_request` if `body.document.contenttype` is present
+but is not a string, including `null`. The client MUST reject the reply as
+an xRegistry outcome if `result.value.document.contenttype` is present but
+is not a string.
 
 <a id="example"></a>
 
@@ -375,8 +403,8 @@ In these JSON examples, `correlationdata` is hexadecimal and
 represents UTF-8 JSON on the wire. The notation `""` represents zero
 bytes, not a JSON string.
 
-This request reads the advertised Registry root with no arguments. It
-omits both content properties. Sending `{}` with both properties produces
+This request reads the advertised Registry root. It omits arguments and
+both content properties. Sending `{}` with both properties produces
 the same result if the Registry state and access conditions are unchanged.
 
 ```json
@@ -396,7 +424,8 @@ deployment guarantees that it applies to the selected view and this
 reply. The example does not assume an immutable revision. The empty
 request payload omits both content properties. The reply omits other
 Core metadata attributes for brevity. The client can follow the
-[`self` URI](#navigation-uris) to read that Version's metadata.
+[`self` URI](#navigation-uris) to read that Version's metadata or
+`documenturl` to repeat the document read.
 
 ```json
 {
@@ -424,6 +453,7 @@ Core metadata attributes for brevity. The client can follow the
             "versionid": "v2",
             "xid": "/documents/main/assets/item/versions/v2",
             "self": "mqtts://broker.example.com/registries/supplier/read/documents/main/assets/item/versions/v2",
+            "documenturl": "mqtts://broker.example.com/registries/supplier/document/read/documents/main/assets/item/versions/v2",
             "epoch": 3,
             "createdat": "2026-01-01T00:00:00Z",
             "modifiedat": "2026-01-01T00:00:00Z",
@@ -450,8 +480,9 @@ payload:
 {"error": {"code": "not_found"}}
 ```
 
-If an unpaginated collection read exceeds the reply limits, the Registry
-does not return a truncated collection and reports:
+If an unpaginated collection does not fit but a conforming `200` error
+reply does, the Registry reports the following error instead of returning
+a truncated collection:
 
 ```json
 {"error": {"code": "limit_exceeded"}}
@@ -478,14 +509,17 @@ If a known processing or output bound prevents the Registry from
 completing an operation or fitting its success result in a conforming
 reply, the serving Registry MUST fail the operation. The Registry MUST
 report `limit_exceeded` if it can send a conforming `200` error reply.
-If no conforming error fits, it MUST use `503` when it can send a reply.
-It uses `408` only for an execution timeout for which it has no more
-specific result to send.
+For an oversized requested inline result, this binding maps the
+[Core Inline Flag][inline] failure `too_large` to `limit_exceeded`.
+If the Registry cannot fit a conforming `200` error reply but can still
+send a reply, it MUST use `503`. The Registry uses `408` only for an
+execution timeout when it cannot send a more specific outcome.
 
 Before committing a mutation or making its changes visible, the
 serving Registry MUST establish that the final conforming success
-reply fits within the applicable processing and reply bounds. If the
-Registry cannot verify that the reply fits, it MUST reject the mutation
+reply fits within the applicable processing and reply bounds. It MUST
+count `xregtxid` if it plans to send that User Property. If the Registry
+cannot verify that the reply fits, it MUST reject the mutation
 without changing Registry state. In that case, the Registry MUST report
 `limit_exceeded` if it can send a conforming `200` error reply.
 [Core Error Processing][core-errors] requires undoing the
@@ -515,41 +549,29 @@ use configured event topics and access policy. Event topics MUST be
 separate from RPC request and response topics. Events do not use the RPC
 envelope, and the catalog advertisement does not advertise event topics.
 
-If the event's Registry root uses this binding, `data.registry` and
-CloudEvents `source` use the MQTT root read URI. The event's
-`data.xid` and CloudEvents `subject` contain the same Registry-relative
-path. For an entity the Registry API can read, replacing the root `/`
-at the end of `source` with that entity's XID, escaped according to
-[Navigation URIs](#navigation-uris), yields its read URI.
-For the service event paths `/model`, `/modelsource`, and `/capabilities`,
-the client uses the corresponding existing `<service>/read` topic
-instead. For example, `/modelsource` maps to
+If the event's Registry root uses this binding, the publisher uses the
+MQTT root read URI for [Events `data.registry`][events-registry] and
+CloudEvents `source`. The event's [`data.xid`][events-xid] and CloudEvents
+`subject` contain the same Registry-relative path. For an entity the
+Registry API can read, the client replaces the trailing `/` of `source`
+with that entity's XID, escaped according to
+[Navigation URIs](#navigation-uris).
+
+For `/model`, `/modelsource`, and `/capabilities`, this binding replaces
+the [Events URL-construction rule][events-xid]. Instead of appending
+`subject` to the root, the client uses the corresponding
+`<topicbase>/<service>/read` topic. For example, `/modelsource` maps to
 `<topicbase>/modelsource/read`, not `<topicbase>/read/modelsource`.
-The client applies the same [navigation and authorization rules](#navigation-uris).
+The same [navigation and authorization rules](#navigation-uris) apply.
 These values locate the Registry through MQTT. They are distinct from
 the [Registry identity](../federation/spec.md#registry-identity) and can
 differ from the locators other bindings use for the same Registry.
 
-A Registry SHOULD include the xRegistry transaction ID in each `200`
-reply, whether it contains a `result` or an `error` and whether or not
-the interaction generates events. If present, the ID MUST appear in
-exactly one `xregtxid` User Property and follow the
-[Core transaction ID constraints][core-txid]. Any transaction IDs
-present in the reply and the events for
-the same interaction MUST match, including `error.txid`, event
-`data.txid`, and the CloudEvents `xregtxid` extension attribute.
-
-The Registry MUST omit the User Property from non-`200` replies.
-The client MUST omit it from requests. The Registry rejects a request
-that carries it under the `400` envelope rule. It MUST NOT echo the
-property or disclose its value in an error reply. The client MUST
-reject a reply as an xRegistry outcome if the property is repeated,
-empty, present on a non-`200` reply, or observably inconsistent with
-another transaction ID for the same interaction.
-
-If the Registry plans to send `xregtxid` in a mutation's success reply,
-it MUST include the property when
-[checking whether the final success reply fits](#security-and-reply-limits).
+Under [Events `txid`][events-txid], if the publisher includes `data.txid`,
+it MUST also supply the same value in the CloudEvents `xregtxid`
+extension attribute. These values and any
+[RPC transaction IDs](#mqtt-publish-properties) for the same interaction
+MUST match.
 MQTT Correlation Data matches the request to its reply; it does not
 identify the Registry interaction in an event.
 
@@ -576,24 +598,39 @@ reused for a new grant generation.
 | Property | Request | Reply |
 | --- | --- | --- |
 | Response Topic | REQUIRED: the configured reply topic for the grant. | MUST be absent. The receiver publishes to the configured reply topic. |
-| Correlation Data | REQUIRED: 16 fresh, unpredictable octets. | REQUIRED: the request's 16 octets, unchanged. |
+| Correlation Data | REQUIRED: the sender MUST generate 16 fresh, unpredictable octets for each new request. | REQUIRED: the receiver MUST return the request's 16 octets unchanged. |
 | Message Expiry Interval | REQUIRED: positive. | REQUIRED: positive. The receiver sets it no greater than the interval on the request it received. |
 | Content Type | REQUIRED: `application/json`. | REQUIRED: `application/json`. |
 | Payload Format Indicator | REQUIRED: `1`. | REQUIRED: `1`. |
 
-If a request arrives on the wrong topic or its properties do not match
-the table, the receiver MUST discard it without processing the payload
-or sending a reply. The sender MUST verify the reply topic, properties,
-and profile before using the result.
+The receiver MUST apply these checks in order:
 
-The UTF-8 JSON request contains exactly `profile` with value
-`"xreg-deploy/1"`, `operation`, and `arguments`. The reply contains the
-same `profile` and exactly one of `result` or `error`. `result` is the
-success record and `error` is the
-[shared error data](../federation/spec.md#deployment-errors), with its
-error code returned directly. For malformed control data in an admitted
-request, the receiver MUST report `invalid_request` if it can send a
-conforming reply.
+1. The receiver checks the request topic and the properties in the table.
+   For Correlation Data it checks presence and length, not randomness
+   or uniqueness. If the topic or properties do not match, the receiver
+   discards the request without processing the payload or sending a reply.
+2. Before decoding JSON, the receiver checks `maxControlBytes` against the
+   complete payload. It rejects an oversized request without executing the
+   operation and reports `limit_exceeded` if it can send a conforming reply.
+3. The receiver decodes the UTF-8 JSON and validates the control data.
+   The request object contains exactly `profile` with value
+   `"xreg-deploy/1"`, `operation`, and `arguments`. For `append`, the
+   sender MUST encode `arguments.data` as [standard Base64][base64-standard]
+   with [RFC 4648 padding and alphabet rules][base64-general].
+   [RFC 4648 §3.5][base64-canonical] permits rejection of nonzero pad bits.
+   In this profile the receiver MUST reject noncanonical encodings,
+   including nonzero pad bits.
+   The receiver reports `invalid_request` for malformed control data,
+   including invalid or noncanonical Base64, if it can send a conforming
+   reply.
+
+The reply contains the same top-level `profile` and exactly one of
+`result` or `error`. `result` is the shared success record, including
+`result.profile` for `limits`. `error` contains the
+[shared error data](../federation/spec.md#deployment-errors), with the
+code in `error.code`. Before using the result, the sender MUST verify
+the reply topic, properties and profile, including comparing the reply's
+Correlation Data with the octets it sent for this request.
 
 Under [MQTT 5.0 Message Expiry Interval][mqtt-expiry], the broker
 reduces the interval while a message waits for delivery. The sender
@@ -601,20 +638,13 @@ MUST check that the expiry on its delivered reply is positive and no
 greater than the interval it sent with the request. It cannot compare
 against the interval the receiver observed.
 
-An `append` carries `data` as [standard Base64][base64-standard].
-The decoder MUST reject noncanonical encodings under
-[RFC 4648 §3.5][base64-canonical].
-
-The receiver MUST enforce `maxControlBytes` on the complete UTF-8 JSON
-payload of every request and reply. The limit covers `limits`, error
-replies and the Base64 text in an `append` request, but excludes MQTT
-headers and properties. The receiver MUST reject an oversized request
-without executing the operation. It MUST report the shared `limit_exceeded`
-error if it can send a conforming reply. It MUST NOT send an oversized
-reply. The sender can
-request `limits` before learning the bound; the receiver still enforces
-the bound on that exchange. `maxChunkBytes` separately bounds the
-decoded document bytes in one `append`.
+The receiver MUST enforce `maxControlBytes` separately on the complete
+UTF-8 JSON payload of each request and each reply. The count includes the
+Base64 text in an `append` request but excludes MQTT headers and properties.
+The receiver MUST NOT send an oversized reply. The bound applies to error
+replies and the `limits` exchange even before the sender learns the bound.
+`maxChunkBytes` separately bounds the decoded document bytes in one
+`append`.
 
 The [deployment request schema](../federation/schemas/deployment-request.json)
 validates JSON shape. The binding and model govern size, byte decoding,
@@ -638,11 +668,13 @@ PUBLISH properties for brevity.
 }
 ```
 
-A repeated `append` can return `offset_mismatch` without changing the
-stage. A repeated `commit` can return `stage_unavailable` even when
-the first execution committed. That reply does not supersede a usable
-success for the same exchange. If no usable success is available, the
-sender follows [Recovery and
+On repeat delivery for the same authorized live stage, the receiver
+reports `offset_mismatch` with the current `nextOffset` if the supplied
+offset no longer matches. It does not append bytes or advance the offset.
+A repeated `commit` can return `stage_unavailable` even when the first
+execution committed. That reply does not supersede a usable success for
+the same exchange. If the sender does not receive a usable success, it
+follows [Recovery and
 Synchronization](../federation/spec.md#recovery-and-synchronization).
 
 ## Annex A: Correspondence to the xRegistry HTTP Binding (normative)
@@ -652,13 +684,14 @@ the Registry selected by the broker and topic base, whether or not that
 Registry uses Federation. For every operation it implements, including
 the [minimum reads](#request-topics-and-validation), the serving
 Registry MUST apply the [Core processing rules][core] and preserve the
-xRegistry semantics of the corresponding [HTTP API][http-api] operation.
+xRegistry semantics of the corresponding [HTTP API][http-api] operation
+subject to the explicit adaptations in this binding.
 
 No HTTP endpoint, proxy, or tunnel is needed. Beyond the minimum mappings,
-Core's optionality and applicable obligations apply. The server
-MUST report an unsupported operation or feature rather than substitute
-a different one. Native operations use
-the common [reply payload](#reply-payload).
+Core's optionality and applicable obligations apply. The serving Registry
+MUST report `unsupported_operation` for an otherwise valid request for
+an unsupported operation or feature. It MUST NOT substitute a different
+one. Native operations use the common [reply payload](#reply-payload).
 
 <a id="a1-native-requests-and-targets"></a>
 
@@ -675,8 +708,8 @@ applying that section's empty-payload rule, the request object permits only
 - `body` carries the operation input in Section A.2. The client MAY
   omit `body` or set it to `{}` or `null` for `read` and `options`.
   The client MUST omit `body` for other operations that do not accept it.
-- `page` applies only to collection reads. See
-  [Section A.4](#a4-native-collection-pagination) for its shape and
+- `page` applies only to collection reads.
+  [Section A.4](#a4-native-collection-pagination) defines its shape and
   applicability errors.
 
 In the table, HTTP paths are relative to the HTTP Registry root. `G` is
@@ -709,10 +742,11 @@ this order:
    `bad_request` unless a specific Core error applies. The Registry MUST
    check target-dependent `body` rules after determining the target kind,
    including model-dependent document field placement under
-   [Section A.2](#a2-inputs-and-results). For example, the client MUST
-   omit `body` on a single-entity `delete`. The Registry MUST report
-   `bad_flag` where Core defines it for an inapplicable flag. See
-   Section A.4 for `page` applicability.
+   [Section A.2](#a2-inputs-and-results). The Registry MUST reject a
+   single-entity `delete` that includes `body` with `bad_request`, even
+   for `{}` or `null`. The Registry MUST report
+   `bad_flag` where Core defines it for an inapplicable flag.
+   Section A.4 governs `page` applicability.
 3. The Registry MUST check support for the requested operation and
    features. The Registry MUST reject an otherwise valid request for
    an unsupported mapping or feature with `unsupported_operation`.
@@ -756,9 +790,12 @@ in place of the default, as for [HTTP export][http-export]. The Registry
 MUST apply `doc` implicitly and reject `doc: false` during
 [shape validation](#a1-native-requests-and-targets). The Registry MUST
 apply [Section A.3](#a3-request-flags) to explicit flags, including
-`inline`, and honor other valid, supported flags. For `discovery`, the
-Registry MUST return the Core Registry discovery document with its
-`registries` array. This operation does not select a Federation catalog.
+`inline`, and honor other valid, supported flags.
+
+For `discovery/read`, the Registry MUST return the
+[Core Registry-base discovery document][core-discovery] with its
+`registries` array in `result.value`. This operation does not select a
+Federation catalog.
 
 `options` is OPTIONAL and does not modify data. `options` applies only
 if the Registry implements another operation at the same address.
@@ -786,12 +823,20 @@ take a map keyed by member ID; `upsert` at `/` or `G` takes only the
 named nested collections. The `upsert` operation at `R` takes the
 input for one Version. The presence or absence of `versionid` follows the
 [HTTP Resource `POST` rules][http-resource-post].
-Omitted mutable fields, explicit `null`, and nested values have their
-[Core HTTP replace or update semantics][http-mutations]. A collection `delete` accepts the
-same OPTIONAL map of member IDs to objects with an OPTIONAL `epoch`;
-omission requests deletion of the entire collection under Core's rules.
-A single-entity `delete` carries its precondition in `flags.epoch`,
-not in a body.
+For metadata writes, [Core HTTP's mutation rules][http-mutations] govern
+omitted mutable fields, explicit `null`, and nested values.
+
+For a single-entity `delete`, the client MUST omit `body` and supply any
+epoch precondition in `flags.epoch`. For a collection `delete`, the client
+MAY supply a `body` map keyed by member ID. An omitted `body` requests
+deletion of all members; `body: {}` requests deletion of none.
+Under [Core's Deleting Entities clause][core-delete], the client supplies
+any epoch precondition in `body[ID].epoch` for a Group or Version and in
+`body[ID].meta.epoch` for a Resource. For a Resource, the Registry reports
+`misplaced_epoch` if the client supplies only the member's top-level
+`epoch`. If the client supplies both, the Registry ignores the top-level
+value. The Registry reports `mismatched_epoch` for a failed epoch
+comparison and rejects the entire deletion if any check fails.
 
 The client MUST put any epoch precondition for `replace`, `update`, or
 `upsert` in the Core mutation body, including the applicable per-member
@@ -806,18 +851,25 @@ object. The `document` object MUST contain exactly one of `base64`
 also contain `contenttype`, but no other member. The Registry MUST
 reject a malformed wrapper with `bad_request` during shape validation,
 including one with an unknown member of `body` or `document`.
-Core governs extension attributes in `metadata`. Document content follows
-the shared [byte and media-type rules](#document-bytes). An empty Base64
-string supplies a zero-byte document, not a URL or missing input. The
-xRegistry attributes in `metadata`, including any supplied IDs and epoch,
-use Core JSON types. Only `document` supplies the bytes, media type, or
-external document locator.
+Document content follows the [byte and media-type rules](#document-bytes).
+An empty Base64 string supplies a zero-byte document. Only `body.document`
+supplies the bytes, media type, or external document locator. At
+applicability validation, the Registry MUST report `bad_request` if
+`body.metadata` supplies any of those inputs under the selected model.
+The Registry MUST NOT reject an attribute by spelling alone. An attribute
+with a different meaning under that model follows Core rules. This binding
+does not support partial updates of domain bytes.
 
-At applicability validation, the Registry MUST reject `body.metadata`
-with `bad_request` if it supplies any of those inputs under the selected
-model. The Registry MUST NOT reject an attribute by spelling alone. An
-attribute with a different meaning under that model follows Core rules. A
-partial update of domain bytes is not supported.
+On a document write, the Registry applies
+[HTTP document-write semantics][http-document] to `body.metadata`, not
+full metadata replacement. Omitted attributes retain their values unless
+otherwise specified. A supplied map replaces the entire map. An explicit
+`null` requests deletion of the attribute under Core rules. MQTT carries
+model-admitted attributes, including complex values, IDs and epochs, as
+Core JSON values without HTTP header encoding. `body.document.contenttype`
+maps to [HTTP `Content-Type`][http-contenttype]. On update, the Registry
+MUST clear the Version's `contenttype` if the client omits that member
+from `body.document`.
 
 For example, the following replaces the bytes of an exact Version, provided
 its epoch is still `3`. The request topic is
@@ -848,31 +900,47 @@ contains an unknown member, the client MUST reject the reply without
 treating it as an xRegistry outcome. The wrapper rules do not restrict
 Core extension attributes in `result.value.metadata`.
 
-In these read or write results, `metadata` uses Core API view unless
-`flags.doc` requests document view. The flag affects only `metadata`,
-which is the root for any document-local JSON Pointers. The `metadata`
-object MUST NOT also inline the document returned in `document`.
-Other applicable Core serialization rules apply.
+For document wrapper results, this binding adapts the [Core Doc][doc]
+and [Inline][inline] flags. `flags.doc` selects document
+view only for `result.value.metadata`, the root for any document-local
+JSON Pointers. Otherwise that metadata uses API view. The separate
+`result.value.document` satisfies an inline request for the same document.
+The Registry MUST NOT duplicate the document in `result.value.metadata`.
+Other applicable Core serialization rules apply, including `cannot_doc_xref`
+for document-view requests addressing an alias's Versions collection or
+one of its Versions.
 
 If a Base64 result supplies both `result.value.document.contenttype`
-and `result.value.metadata.contenttype`, they MUST identify the same
-media type under [RFC 9110 §8.3.1][http-media-type]. The client MUST
-reject a contradicting reply as an xRegistry outcome.
-For external content, the reply carries the URL HTTP would use
-as its redirect destination. The wrapper's `contenttype`, if present,
+and `result.value.metadata.contenttype`, the Registry MUST supply the
+same media type in both fields. The client MUST compare the media types
+under [RFC 9110 §8.3.1][http-media-type], including the applicable
+parameter semantics. It MUST reject the reply as an xRegistry outcome
+if the types differ or if either value fails to parse, even when the two
+invalid strings are identical.
+
+For external content, `result.value.document.url` carries the URL HTTP
+would use as its redirect destination. The wrapper's `contenttype`, if present,
 describes the declared type and does not establish what bytes the
 external server returns. The locator does not authorize retrieval.
 
 For a successful `document/read`, the serving Registry MUST return the
 document wrapper for a document-bearing type or direct Core metadata for
-a metadata-only type. If the Registry cannot obtain the document for a
-document-bearing type, it reports the document-read failure rather than
-return metadata instead. If the client has no model
-known to apply to the reply, either otherwise conforming form is
-acceptable. If a model known to apply rules out the returned form, the
-client MUST reject the reply. The client MUST NOT infer the model from the
-reply members. For Federation, the resolver MUST also meet the
-[applicable model rules][federation-mqtt].
+a metadata-only type. If the Registry cannot retrieve the data needed
+for an existing document-bearing Version, it reports the applicable
+[Core data retrieval error][core-retrieval] (`data_retrieval_error`),
+not metadata or `not_found`. A missing requested Version is `not_found`.
+Returning a permitted external locator is a successful document result.
+Under [Federation's MQTT read rules][federation-mqtt], the resolver reports
+`policy_denied` if policy denies retrieval and `unavailable` if permitted
+retrieval fails, unless a more specific integrity or consistency error
+applies.
+
+If the client does not have a model known to apply to the reply, either
+otherwise conforming form is acceptable. If a known applicable model
+rules out the returned form, the client MUST reject the reply. The client
+MUST NOT infer the model from the reply members. A Federation resolver
+MUST also establish that the model applies to the view and the reply
+under the [applicable model rules][federation-mqtt].
 
 This `200` reply payload for the Version document operation above
 omits other Core metadata attributes:
@@ -894,25 +962,27 @@ omits other Core metadata attributes:
 The Registry MUST return the corresponding result after a successful
 mutation. For a collection `update` or `upsert`, the Registry MUST
 return only the processed members. For a successful `delete`, the
-Registry MUST return `value: null`.
+Registry MUST return `result.value: null` and omit
+[`result.memberorigins`](#result-provenance).
 
-- The Registry MUST include `location` when a `replace` or `update`
+The Registry MUST apply both of the following rules to mutation results:
+
+- The Registry MUST include `result.location` when a `replace` or `update`
   corresponding to a single-entity `PUT` or `PATCH` creates that entity.
-  The Registry MUST include `contentlocation` when such an operation
+  The Registry MUST include `result.contentlocation` when such an operation
   addresses a single Resource or Version and creates a Version.
-- The Registry MUST include both `location` and `contentlocation` when a
-  Resource `upsert` creates a Version. Both identify the new Version.
-  The Registry MUST omit both when a Resource `upsert` updates an
-  existing Version.
+- The Registry MUST include both `result.location` and
+  `result.contentlocation` when a Resource `upsert` creates a Version.
+  Both identify the new Version. The Registry MUST omit both when a
+  Resource `upsert` updates an existing Version.
 
 The Registry MUST omit the corresponding member in other cases. The
-value of `location` is the new entity's API-view `self` URI; the value of
-`contentlocation` is the exact new Version's API-view `self` URI. The
+value of `result.location` is the new entity's API-view `self` URI;
+`result.contentlocation` is the exact new Version's API-view `self` URI. The
 Registry uses those API-view URIs even when `result.value` uses
-document view. A client MUST
-reject a reply whose inclusion or omission of either member violates
-these rules when the violation can be established from the operation
-or known outcome. The client does not have to infer whether a mutation
+document view. A client MUST reject a reply if the operation or known
+outcome establishes that the presence or absence of either member
+violates these rules. The client does not have to infer whether a mutation
 created an entity or Version when that fact is not observable.
 
 Before committing a mutation, the serving Registry MUST ensure it can
@@ -921,14 +991,16 @@ If it cannot, it MUST reject the mutation with `unsupported_operation`
 rather than commit and then report failure to construct the result.
 These members describe Core results; they do not set `__stat` or
 carry HTTP headers. The Registry MUST use `error` instead of `result` when
-the operation fails. For example, if the Version's epoch does not match the
-one in the `replace` request above, the `200` reply can carry this payload:
+the operation fails. For example, if the Version's epoch differs from
+`body.metadata.epoch` in the `replace` request above, this abbreviated
+MQTT error is a complete `200` reply payload:
 
 ```json
 {"error": {"code": "mismatched_epoch"}}
 ```
 
-`origin` and `memberorigins` follow [Result Provenance](#result-provenance).
+`result.origin` and `result.memberorigins` follow
+[Result Provenance](#result-provenance).
 
 #### Navigation URIs
 
@@ -937,12 +1009,14 @@ API-view navigation. A Registry that supports another binding MAY use
 that binding's URI scheme if lookup is defined and the URI is retrievable.
 The client MUST apply caller policy before following a URI for either
 binding. A Core [`self` URI][self] locates retrievable metadata.
-Core's [`documenturl` clause][core-documenturl] governs the API-view
-document locator and its omission from document view. For a locally
-stored document served through MQTT, the locator can use the authorized
-`document/read<target>` route. It is distinct from metadata `self`.
+For MQTT navigation, this binding adapts
+[Core's local `documenturl` construction][core-documenturl]. Instead of
+removing `$details` from a metadata URL, the Registry uses `read<target>`
+for `self` and `document/read<target>` for a locally stored document's
+`documenturl`. For external content, `documenturl` equals `<RESOURCE>url`.
+Core's omission rules for metadata-only types and document view apply.
 
-If no supported binding can represent a Core-required navigation URI
+If none of the supported bindings can represent a Core-required navigation URI
 in a retrievable form for a Registry API read, the serving Registry MUST
 fail the read with `unsupported_operation` rather than supply a
 placeholder URI. This rule does not override applicable access-policy,
@@ -987,49 +1061,65 @@ usual meaning.
 
 The client MUST use only the flag names defined in this section in the
 request's `flags` object. The Registry MUST reject unknown names with
-`bad_request` during shape validation. `limit` in enabled capabilities
-advertises pagination support. The client MUST use `page.limit`, not
-`flags.limit`, to request a page size.
+`bad_request` during shape validation. In the enabled capabilities map,
+`limit` in the `flags` array advertises [pagination](#a4-collection-pagination).
+The client MUST use `page.limit`, not `flags.limit`, to request a page size.
 
 The Registry MUST apply Core's semantics and applicability rules for
-each supported flag. The client MUST set a presence-only flag (`binary`,
+each supported flag with the adaptations specified in this binding.
+The client MUST set a presence-only flag (`binary`,
 `collections`, or `doc`) to JSON `true` to request it, and omit it
 otherwise. The Registry MUST reject `false` for these flags with
 `bad_request`.
 The [Core `binary` flag][binary] selects the `<RESOURCE>base64` attribute
 instead of `<RESOURCE>` for an inlined domain document; it does not
-cause an inline or change the JSON reply payload format. When inlining
-the four document bytes `null`, the Registry MUST use
-`<RESOURCE>base64` even if `binary` was not requested. An explicit JSON
-`null` in `<RESOURCE>` in a metadata write requests an empty document,
-not the four bytes. The client sends `epoch` as a Core unsigned integer
-and `specversion` as a string, not as HTTP query parameters.
-For `epoch` placement, see
-[Section A.2](#a2-inputs-and-results).
+cause an inline or change the JSON reply payload format. This binding
+adds an exception to the pinned [Core inline representation][core-resource]:
+when inlining the four document bytes `null`, the Registry MUST use
+`<RESOURCE>base64` even without `binary`. Under
+[Core document attribute processing][core-document-input], an explicit
+JSON `null` in `<RESOURCE>` in a metadata write requests an empty document.
+[Section A.2](#a2-inputs-and-results) defines how `doc` and `inline`
+apply to the separate document wrapper.
+
+The client sends `flags.epoch` as a Core unsigned integer and
+`flags.specversion` as a string, not as HTTP query parameters.
+[Section A.2](#a2-inputs-and-results) governs epoch placement.
 
 | Flag | JSON form in `flags` |
 | --- | --- |
 | `filter` | Nonempty array of nonempty arrays of Core filter expressions as strings. Each inner array is an AND; the outer array is an OR. |
-| `ignore` | Nonempty array of Core ignore values as strings; `["*"]` requests all supported values. |
+| `ignore` | Nonempty array of [Core ignore values][ignore] as strings; `["*"]` requests all supported values. |
 | `inline` | Nonempty array of Core inline paths as strings; `"*"` is a path value. |
 | `setdefaultversionid` | A Version ID string, `"request"`, or `null` as defined by Core. |
-| `sort` | One string in Core's sort attribute and direction notation, such as `"labels.stage=desc"`. |
+| `sort` | One string in [HTTP's sort attribute and direction notation][http-sort], such as `"labels.stage=desc"`. |
 
 Array entries are individual values, not HTTP comma-separated query
 strings. The Registry MUST report the applicable Core error for a
 recognized but inapplicable flag, such as `bad_flag` for `collections`
-on a Resource. The Registry MUST report `unsupported_operation` for a
-valid and applicable flag it does not support. See
-[Section A.1](#a1-native-requests-and-targets) for validation order.
+on a Resource. The Registry MUST report `bad_ignore` for an invalid or
+unsupported [ignore value][ignore] in an otherwise well-formed, applicable
+`ignore` flag. The Registry MUST report `unsupported_operation` for a
+valid and applicable flag it does not support.
+[Section A.1](#a1-native-requests-and-targets) defines validation order.
+
 The `filter` flag does not require a unique match on a collection read.
+The [pinned Core filter][filter] governs native comparisons. A Federation
+resolver MUST apply the
+[shared selector rules](../federation/spec.md#selectors), including exact
+label keys and [Federation's Core equality rule](../../core/spec.md#filter-flag)
+for decoded values (Unicode 17.0.0 full default case folding without
+normalization). It MAY narrow the candidate set with a native filter only
+if that preserves the shared outcome, including precedence and case-sibling
+checks. Otherwise it MUST evaluate the unfiltered collection locally.
 
-The Registry MUST include `order` in a paginated or sorted
-collection result, whether it sorts by default or by the `sort` flag.
-The Registry MAY include `order` in an unsorted, unpaginated
-collection result and MUST omit it from other results.
+When `result.value` is a collection member map, the Registry MUST include
+`result.order` if the result is paginated or sorted, whether by default
+or by the `sort` flag. The Registry MAY include `result.order` for an
+unsorted, unpaginated member map and MUST omit it from other results.
 
-When present, `order` is an array of member IDs in returned order, with
-exactly one entry for each key in `value`. The array preserves ordering
+When present, `result.order` is an array of member IDs in returned order,
+with exactly one entry for each key in `result.value`. It preserves ordering
 for clients that do not retain JSON object member order. It does not
 guarantee the same order across reads. The
 [Core Sort Flag][sort] defines default sorting; this rule does not
@@ -1039,11 +1129,14 @@ require default sorting of unpaginated results.
 
 ### A.4. Collection Pagination
 
-If it supports [Pagination][pagination] over MQTT, the Registry MUST
-advertise `pagination: true` and `limit` in its enabled `flags`. The client
-MUST send exactly one member in `page`: `limit` for an initial
-collection read or `cursor` for a continuation. For example, use
-`page: {"limit": 100}`.
+If the Registry supports [Pagination][pagination] over MQTT, it MUST set
+[`pagination`][core-pagination] to `true` in the enabled capabilities map
+and MUST include `limit` in that map's [`flags` array][core-flags].
+This binding strengthens Core's SHOULD for including `limit` to a MUST.
+
+When requesting a page, the client MUST send exactly one member in `page`:
+`limit` for an initial collection read or `cursor` for a continuation.
+For example, `page: {"limit": 100}` requests at most 100 members per page.
 
 The request's `page.limit` and the reply links' `count`, `offset`, and
 `limit` MUST use unsigned decimal JSON number tokens: `0` or a token
@@ -1070,8 +1163,8 @@ For example, reversing two distinct conjuncts in a `filter` group
 makes the continuation out of scope even if they select the same
 members.
 
-The cursor is an opaque nonempty string provided by the server. It
-is scoped to those read parameters, the initial `limit`, and the
+The serving Registry supplies an opaque nonempty string as the cursor.
+The cursor is scoped to those read parameters, the initial `limit`, and the
 authorized caller and Registry context. Serving Registry policy
 determines the caller context. The continuation uses the original
 limit without sending it again.
@@ -1081,8 +1174,8 @@ validation and reject a malformed object with `bad_request`. The
 Registry MUST check a well-formed `page` object's applicability before
 checking support. The Registry MUST first reject `page` on a collection
 mutation, including a collection `delete`, with `bad_request`. The
-Registry MUST report Core [`pagination_noncollection`][pagination-error] for other
-operations with non-collection results.
+Registry MUST report Core [`pagination_noncollection`][pagination-error]
+for other operations with non-collection results.
 
 The Registry MUST report `unsupported_operation` for an otherwise valid
 request for pagination that it does not support. The Registry MUST
@@ -1101,16 +1194,16 @@ The Registry MUST include `page` in `result` for a successful
 collection read with `page.limit` or `page.cursor`, even for an empty
 or one-page sequence. The Registry MUST omit `result.page` from all
 other results. For a collection read without `page`, the Registry MUST
-return the complete collection or fail as specified by this binding's
-reply limits.
+return the complete collection or report the applicable failure under
+[Security and Reply Limits](#security-and-reply-limits).
 
-The Registry MUST include the page's members in `value` and MUST NOT
-return more than the original `limit` on any page.
+The Registry MUST include the page's members in `result.value` and
+MUST NOT return more than the original `limit` on any page.
 
-`page` contains `links`, an array of objects with a
-string `rel` and `cursor`. MQTT uses the opaque `cursor` in place of
-Pagination's URI-Reference [`link`][page-target]. The Registry MUST include a `next` link if
-another page exists and MUST omit it on the last page. The Registry
+`result.page.links` is an array of objects with a string `rel` and
+`cursor`. MQTT uses the opaque `cursor` in place of Pagination's
+URI-Reference [`link`][page-target]. The Registry MUST include a `next`
+link if another page exists and MUST omit it on the last page. The Registry
 MUST follow the [Pagination link relations and attributes][page-links],
 including the [`rel`][page-relation] semantics.
 
@@ -1121,8 +1214,8 @@ the [Pagination server attribute constraints][page-links] for those fields.
 Pagination [`expires`][page-expiry], if present, is a
 JSON string in the [Core timestamp][core-types] format.
 
-The server does not send an HTTP `Link` header, and a cursor does not
-imply an immutable snapshot. Each page is one logical reply and follows the
+The serving Registry does not send an HTTP `Link` header. A cursor does
+not imply an immutable snapshot. Each page is one logical reply and follows the
 [same transfer limits](#security-and-reply-limits) as an unpaginated
 collection, document, or export reply.
 HTTP byte ranges and HTTP conditional headers have no MQTT counterpart
@@ -1144,11 +1237,24 @@ here; Core epoch preconditions apply.
 [snapshots]: ../federation/spec.md#snapshots-and-completeness
 [core]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md
 [events]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/events.md
+[events-registry]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/events.md#registry
+[events-xid]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/events.md#xid
+[events-txid]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/events.md#txid
 [cloudevents-mqtt]: https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/bindings/mqtt-protocol-binding.md
 [http-api]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#registry-http-apis
 [http-export]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#get-export
 [http-resource-post]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#post-groupsgidresourcesrid
 [http-mutations]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#creating-or-updating-entities
+[http-document]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#serializing-resource-domain-specific-documents
+[http-contenttype]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#contenttype-attribute
+[http-sort]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/http.md#sort-flag
+[core-delete]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#deleting-entities
+[core-retrieval]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#design-data-retrieval-issues
+[core-discovery]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#registry-base-discovery
+[core-document-input]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#resource-attribute-processing
+[core-resource]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#resource-attribute
+[core-flags]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#flags-capability
+[core-pagination]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#pagination-capability
 [core-errors]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#error-processing
 [core-types]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#data-types
 [core-txid]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#xregistry-transaction-id
@@ -1159,6 +1265,9 @@ here; Core epoch preconditions apply.
 [collections]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#registry-collections
 [flags]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#request-flags
 [binary]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#binary-flag
+[inline]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#inline-flag
+[ignore]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#ignore-flag
+[filter]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#filter-flag
 [sort]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#sort-flag
 [pagination]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/pagination/spec.md
 [page-links]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/pagination/spec.md#server-attributes

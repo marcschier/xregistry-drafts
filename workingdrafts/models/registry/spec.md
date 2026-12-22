@@ -8,7 +8,7 @@
 <!-- words: website websites -->
 <!-- words: compatibilityvalidated formatvalidated -->
 <!-- words: registriesurl validators walkthrough -->
-<!-- words: registryuri matchversions uriabsolute parametersapplicationuri -->
+<!-- words: registryuri matchversions uriabsolute parametersapplicationuri modelcompatiblewith -->
 
 ## Abstract
 
@@ -84,10 +84,10 @@ contents, or provide a materialized view.
 A catalog's own `category` Groups and `registry` Resources MAY be federated
 using the shared federation rules and a compatible catalog model. The resulting
 view combines catalog descriptions; it does not combine the contents of every
-Registry they describe. A resolver needs an initial access context and
+Registry they describe. A Consumer needs an initial access context and
 composition policy for the catalog view. An advertised Registry is not
 automatically added to that view, nor does its advertisement authorize another
-traversal. Federation policy and cycle limits continue to apply.
+traversal. Federation policy and cycle limits apply.
 
 This specification does not define replication, synchronization, automatic
 dependency traversal, write-through, conflict resolution, or credential storage.
@@ -104,6 +104,9 @@ Core defines Registry, Group, Resource, Meta, and Version. It also defines
 XID, API view, and document view. This specification uses these additional
 distinctions:
 
+- **Producer:** A party that supplies catalog descriptions.
+- **Consumer:** A party that reads catalog descriptions and acts as the
+  [Federation resolver][Federation terms] during selection.
 - **Catalog:** An xRegistry containing entries that describe independently
   administered Registries or discovery-only websites.
 - **Category:** A Group organizing Registry entries in the catalog.
@@ -111,11 +114,12 @@ distinctions:
 - **Catalog entry:** A `registry` Resource within a Category.
 - **Catalog-description Version:** A Version of that entry's description.
 - **Target Registry:** The independently administered Registry described
-  by a Catalog entry. It has its own root, model, capabilities, and ID scopes.
+  by a catalog entry. It has its own root, model, capabilities, and ID scopes.
 - **Advertisement:** A metadata object describing one access method for the
   target Registry.
-- **Registry context:** The selected logical Registry and access context
-  within which a target XID is interpreted.
+- **Registry context:** The selected logical Registry, model, and access
+  context in which the Consumer interprets a target XID, as defined by
+  [Federation][Federation terms].
 - **Revision pin:** A binding-specific immutable snapshot reference,
   distinct from both catalog and target Resource Version IDs.
 - **Registry identity:** A URI naming the logical target Registry
@@ -130,9 +134,9 @@ Registry root's `registryid` are independently scoped and need not match.
 A URI, Category membership, label, or equal XID in separate Registries does
 not establish global entity identity.
 
-Equal [`registryuri`](#48-registryuri) values in catalog entries assert
-the same logical target Registry. The [identity check](#64-identity-check)
-compares the assertion with what the selected root reports.
+Equal [`registryuri`](#48-registryuri) values in catalog-description Versions
+assert the same logical target Registry. The Consumer compares the assertion
+with the selected root's identity under [Section 6.4](#64-identity-check).
 
 All attribute names introduced here are lowercase Core attribute names.
 Profile identifiers and relationship types are string values, not new
@@ -152,8 +156,10 @@ therefore defines them in the Resource's `attributes` map, not Core's reserved
 Resource-wide extensions belong in `metaattributes`, as defined by
 [the model language][Model attributes].
 
-The fragment shows the domain shape. Core attributes are omitted. A `?` marks
-an OPTIONAL attribute, and `*` permits zero or more occurrences.
+The following schematic fragment omits Core attributes. Angle brackets
+enclose placeholders for IDs or [Core data types][Core types]. A `?` marks
+an OPTIONAL attribute, `*` permits zero or more occurrences, and `{ ... }`
+stands for the binding-specific parameters.
 
 ```yaml
 {
@@ -163,7 +169,7 @@ an OPTIONAL attribute, and `*` permits zero or more occurrences.
         "<registryid>": {
           "versions": {
             "<versionid>": {
-              "registryuri": "<URI>", ?
+              "registryuri": "<URIABSOLUTE>", ?
               "xregurl": "<URL>", ?
               "weburl": "<URL>", ?
               "registrytypes": [ "<STRING>" * ], ?
@@ -174,7 +180,7 @@ an OPTIONAL attribute, and `*` permits zero or more occurrences.
                   "endpoint": "<URI>",
                   "priority": <UINTEGER>, ?
                   "parameters": { ... }, ?
-                  "via": "<URI>" ?
+                  "via": "<URIABSOLUTE>" ?
                 } *
               ], ?
               "relationships": [
@@ -229,9 +235,9 @@ document locator.
 ### 3.2. Versions and References
 
 Each non-alias entry MUST have at least one catalog-description Version.
-Core determines its default Version through `meta.defaultversionid`. A
-Consumer MUST NOT select a description by sorting Version IDs, endpoint
-tags, or timestamps instead.
+The entry's `meta.defaultversionid` identifies the
+[Core default Version][Core default]. A Consumer MUST NOT select a
+description by sorting Version IDs, endpoint tags, or timestamps instead.
 
 An endpoint, authority, type assertion, or relationship is description data.
 Core permits changing that data by updating a Version or creating another
@@ -241,16 +247,17 @@ it MUST use the selected binding's revision rules.
 
 The following values MUST NOT be substituted for one another:
 
-- The `versionid` of a catalog description.
-- The `versionid` of a Resource in the target Registry.
+- The `versionid` of a catalog-description Version.
+- The [`versionid`][Core Version] of a Version of a target Resource.
 - A Git commit or an OCI snapshot digest.
 - The `modelversion` of a Group or Resource model.
 
 An entry MAY use Core `meta.xref` to alias another same-typed Resource in the
 same catalog. Core's [cross-reference rules][Core xref] for one-hop processing,
 source-relative identity, document-view serialization, and dangling references
-MUST remain unchanged. An absolute endpoint MUST NOT be placed in `meta.xref`,
-and consumers MUST NOT transitively follow a target Resource's own `xref`.
+MUST remain unchanged. An absolute endpoint MUST NOT be placed in `meta.xref`.
+When resolving an alias, Consumers MUST NOT follow a second `meta.xref`
+on the target Resource.
 
 Following an advertisement instead establishes a separate Registry context.
 It does not make the remote document or Resource a Core alias.
@@ -262,9 +269,8 @@ Document-view serialization MUST follow Core's
 [`doc` flag][Core doc]. An alias retains its own identity and `xref`
 even when the target appears separately in the same response.
 
-If the referenced entity or collection is not included, the applicable
-absolute Core API URL MUST be retained rather than inventing a pointer to
-absent data.
+The server MUST retain the applicable absolute Core API URL if the response
+does not include the referenced entity or collection.
 
 This conversion MUST NOT rewrite `xid`, `meta.xref`, or catalog-root
 `relationships.target` values as document-local pointers. Their catalog
@@ -366,8 +372,8 @@ by the model.
   - OPTIONAL.
   - MUST be a URL, not an instruction to discover an API automatically.
   - A relative URL MUST be resolved against the catalog Registry root URL,
-    treated as a directory. It MUST NOT be resolved against the entry's
-    Version URL, an advertised endpoint, or a document's storage path.
+    treated as a directory. The Consumer MUST NOT resolve `weburl` against
+    the entry's Version URL, an advertised endpoint, or a storage path.
   - Without that external catalog URL context, a relative value MAY be
     retained and displayed as supplied. The Consumer MUST NOT guess a base
     URL to resolve it.
@@ -390,10 +396,13 @@ by the model.
     identifiers MAY be advertised for one target.
   - An identifier denotes only the specification or model it identifies.
     An unversioned URI MUST NOT imply a particular `modelversion`.
-  - To identify a particular revision, producers SHOULD use a URI that
+  - To identify a particular revision, Producers SHOULD use a URI that
     identifies that revision explicitly. When resolving a target Registry,
-    Consumers MUST inspect its model for its actual version and compatibility
-    declarations as specified in [Section 6.3](#63-consistency-and-failure).
+    Consumers MUST inspect the applicable [Group][Group version] and
+    [Resource][Resource version] type definitions for their OPTIONAL
+    `modelversion` and `modelcompatiblewith` declarations. A
+    [compatibility declaration][Model compatibility] does not imply
+    runtime validation.
     Reading the catalog description alone does not require that inspection.
   - Array order and duplicate identifiers MUST NOT affect binding
     selection. The list is not a target capability response or proof of
@@ -459,9 +468,9 @@ map, an empty map, and an empty string value are valid. Keys MUST follow
 Core map-key rules. This specification assigns no language-tag meaning.
 
 Version labels describe that catalog-description Version. Meta labels
-remain Resource-wide Core metadata and MUST NOT silently replace Version
-labels during selection. An application MAY use language-like keys by
-agreement without changing Core comparison rules.
+describe the Resource. A Consumer MUST NOT silently substitute Meta labels
+for Version labels during selection. An application MAY use language-like
+keys by agreement without changing Core comparison rules.
 
 ### 4.8. `registryuri`
 
@@ -473,10 +482,13 @@ agreement without changing Core comparison rules.
   - OPTIONAL. A present value MUST be an absolute URI without a fragment.
     Consumers MUST compare decoded `registryuri` strings exactly, without
     normalization.
-  - The model declares Core `matchversions`. Presence and exact value
-    MUST agree across the entry's description Versions. Producers MUST
-    create a new entry to name a different Registry or to supply an
-    identity when earlier description Versions omitted it.
+  - The model sets [`matchversions`][Model matchversions] to `true`.
+    Core requires the same value on all Versions or absence on all of
+    them. The server reports
+    [Core `mismatched_version_attribute`][Core mismatch] for a violation.
+    In this domain, the decoded `registryuri` values MUST match exactly.
+    Producers MUST create a new entry to name a different Registry or to
+    supply an identity when earlier description Versions omitted it.
   - MUST NOT be used as an endpoint, an XID, or a retrieval instruction,
     and MUST NOT contribute an advertisement.
   - Supplies the expected value in the [identity check](#64-identity-check).
@@ -492,7 +504,7 @@ agreement without changing Core comparison rules.
 An advertisement contains `binding`, `endpoint`, OPTIONAL `priority`,
 OPTIONAL `parameters`, and OPTIONAL `via`. The object MUST NOT contain
 other fields.
-Parameter names MUST follow the model's Core attribute-name rules.
+Parameter names MUST follow [Core's attribute-name rules][Core attributes].
 Profile-specific extensions belong inside `parameters`.
 
 #### 5.1.1. `binding`
@@ -516,7 +528,9 @@ Profile-specific extensions belong inside `parameters`.
 - Description: The serving location interpreted by the selected binding.
 - Constraints:
   - REQUIRED.
-  - MUST be an absolute URI satisfying the selected binding's endpoint rules.
+  - MUST be an absolute URI satisfying the advertised binding's endpoint
+    rules. The Consumer checks the endpoint rules of built-in profiles
+    before filtering, even for advertisements it does not select.
   - MUST NOT contain user information or embedded credentials.
   - MUST NOT be interpreted as a global entity identifier or an XID.
   - A snapshot selector belongs in the binding parameters when so defined.
@@ -530,7 +544,7 @@ Profile-specific extensions belong inside `parameters`.
 - Type: Unsigned integer.
 - Description: The Producer's preference among advertisements.
 - Constraints:
-  - OPTIONAL. Absence MUST be interpreted as `0`.
+  - OPTIONAL. The Consumer MUST use `0` if the advertisement omits `priority`.
   - MUST be an integer greater than or equal to zero, not a string,
     fractional number, or boolean.
     This is the mathematical value constraint of Core `uinteger`, not an
@@ -550,14 +564,22 @@ Profile-specific extensions belong inside `parameters`.
 - Type: Object.
 - Description: Binding-specific access and revision parameters.
 - Constraints:
-  - OPTIONAL. Absence MUST be interpreted as an empty object.
-  - Built-in profiles MUST supply the parameters marked REQUIRED below.
-  - Unknown parameters MAY be retained in catalog metadata.
-    [Advertisement selection](#62-advertisement-selection) filters and ranks
-    candidates before checking the selected candidate's binding parameters.
-    If a selected built-in advertisement contains an unknown parameter, the
-    resolver MUST report `unsupported_operation` before accessing the
-    endpoint and MUST NOT try another advertisement in the same operation.
+  - OPTIONAL. The Consumer MUST use an empty object if the advertisement
+    omits `parameters`.
+  - Producers MUST supply the REQUIRED parameters of each built-in profile
+    they advertise.
+  - Unknown parameters MAY be retained in catalog metadata. Under
+    [Section 6.2](#62-advertisement-selection), the Consumer filters and
+    ranks candidates before checking the selected candidate's parameters.
+  - For a selected built-in advertisement, the Consumer MUST check for
+    unknown parameter names before validating recognized parameter values.
+    If any name is unknown, the Consumer MUST report `unsupported_operation`
+    without contacting the endpoint. It MUST NOT retry selection with the
+    unknown parameter removed or try another advertisement in the same
+    operation.
+    Otherwise, the Consumer reports `invalid_package` for a missing
+    REQUIRED parameter or a malformed parameter value unless the binding
+    defines a more specific outcome.
   - Credentials, bearer tokens, passwords, and private keys MUST NOT be
     included. Authentication configuration is external to the catalog.
   - The empty-object default is a processing rule, not a non-scalar Core
@@ -572,13 +594,14 @@ Profile-specific extensions belong inside `parameters`.
 - Description: The identity of an intermediary serving this access
   method, such as a protocol bridge.
 - Constraints:
-  - OPTIONAL. Absence makes no assertion about intermediaries.
+  - OPTIONAL. A Producer that omits `via` makes no assertion about
+    intermediaries.
   - MUST be an absolute URI without a fragment, compared as an exact
     decoded string without normalization.
   - MUST NOT be used as an endpoint, the target Registry's identity,
     authentication, or authorization.
   - The enclosing description Version MUST supply
-    [`registryuri`](#48-registryuri). The resolver MUST apply the
+    [`registryuri`](#48-registryuri). The Consumer MUST apply the
     [identity check](#64-identity-check) if it selects this advertisement.
   - Caller choice and access policy MAY narrow candidates by `via` under
     [Section 6.2](#62-advertisement-selection). `via` does not change
@@ -599,9 +622,13 @@ The `http` profile defines no parameters. A selected HTTP advertisement's
 `parameters` object, if present, MUST be empty. Any member triggers the
 [unknown-parameter rule](#514-parameters).
 
-Before using the target, a resolver retrieves its model and capabilities
-and checks Core version support. The endpoint's URL scheme alone does not
-establish that support.
+Before using the target Registry, the Consumer checks Core version support
+and obtains the target's model and capabilities under
+[HTTP Advertisement and Bootstrap][HTTP bootstrap].
+The endpoint's URL scheme alone does not establish that support.
+
+This advertisement selects the HTTP Registry root without supplying any
+binding parameters:
 
 ```json
 {
@@ -627,9 +654,10 @@ not a new Core HTTP endpoint.
   - MUST be a tag under [OCI Distribution's manifest reference
     syntax][OCI manifest reference], or `sha256:` followed by 64 lowercase
     hexadecimal digits.
-  - A tag is mutable. A resolver MUST pin the resolved root digest for
-    the operation. The digest identifies exact published bytes.
-  - MUST NOT replace a target XID or target Resource `versionid`.
+  - A tag is mutable. The Consumer MUST pin the resolved root digest for
+    the operation under [OCI Distribution selection][OCI selection].
+    The digest identifies exact published bytes.
+  - MUST NOT replace a target XID or a target Version's `versionid`.
 - Examples:
   - `stable`
   - The digest-pinned advertisement in
@@ -658,12 +686,12 @@ advertise shell commands, SSH credentials, or arbitrary repository execution.
     or a complete 40-digit SHA-1 or 64-digit SHA-256 hexadecimal object ID.
   - Abbreviated object IDs, unqualified branch names such as `main`,
     `HEAD`, and revision expressions MUST NOT be used.
-  - The resolver MUST follow the Git binding's
+  - The Consumer MUST follow the Git binding's
     [revision and object selection](../../bindings/git.md#revision-and-object-selection)
     rules to select and pin a commit before traversal. The binding's
     [error rules](../../bindings/git.md#errors-and-security) distinguish
     confirmed initial absence, incomplete acquisition before pinning,
-    and an unreadable object required after pinning.
+    and an unreadable object the resolver needs after pinning.
   - A Git object ID MUST NOT be substituted for an OCI content digest or
     an xRegistry Version ID.
 - Examples:
@@ -676,11 +704,11 @@ advertise shell commands, SSH credentials, or arbitrary repository execution.
 - Description: The directory containing the Registry document-tree root
   within the selected commit.
 - Constraints:
-  - OPTIONAL. Absence MUST select `xregistry`.
-  - The empty string MUST select the repository root.
-  - A nonempty value MUST be a portable relative directory path using `/`
-    as its segment separator. It MUST NOT contain an empty, `.`, or `..`
-    segment, a backslash, a drive prefix, or an absolute-path prefix.
+  - OPTIONAL. The Consumer MUST select `xregistry` if the advertisement
+    omits `parameters.path`.
+  - The Consumer MUST select the repository root for the empty string.
+  - A nonempty value MUST meet the Git binding's
+    [portable path component rules](../../bindings/git.md#advertisement).
   - The selected path MUST remain within the repository tree. Consumers
     MUST NOT reinterpret it as an operating-system command or a URL.
 - Examples:
@@ -688,17 +716,20 @@ advertise shell commands, SSH credentials, or arbitrary repository execution.
   - `catalogs/public`
   - `""`
 
-Git and File document-tree access select the same logical document format
-defined by the federation family. The repository path is not an XID and
-does not remove Group or Resource type names from entity identities.
+Git and File document-tree access use the same
+[directory mapping](../../bindings/mapping.md). The repository path is
+not an XID and does not remove Group or Resource type names from entity
+identities.
 
 ### 5.5. File
 
 The `file` profile reads a Registry representation from a directory. Its
-endpoint MUST be an absolute [file URI][File URI] that identifies that
-directory, with no query or fragment. The selected binding and caller remain
-responsible for filesystem authority, containment, and access policy. A
-locator does not grant permission to read a local or network path.
+endpoint MUST be an absolute [file URI][File syntax] that identifies that
+directory, without a query or fragment. Under
+[File advertisement rules][File advertisement], the Consumer reports
+`invalid_package` for malformed endpoints, including embedded credentials,
+before filtering. For an otherwise valid URI, the Consumer reports
+`policy_denied` if the host, path, or root is disallowed.
 
 #### 5.5.1. `parameters.layout`
 
@@ -720,14 +751,20 @@ locator does not grant permission to read a local or network path.
 - Type: String.
 - Description: The selected Registry snapshot root in an OCI image layout.
 - Constraints:
-  - REQUIRED when `layout` is `oci-layout`.
-  - MUST be absent when `layout` is `document-tree`.
+  - REQUIRED when `parameters.layout` is `oci-layout`.
+  - MUST be absent when `parameters.layout` is `document-tree`.
   - MUST use the tag or SHA-256 digest syntax defined for
     [OCI `reference`](#531-parametersreference).
-  - The File and OCI bindings determine root selection within the layout.
-    A layout containing multiple roots MUST NOT cause an arbitrary choice.
+  - The Consumer applies [File layout selection][File layout] and
+    [OCI image layout selection][OCI layout]. For a tag, the Consumer
+    reports `not_found` for zero eligible entries and `ambiguous` for
+    multiple eligible entries, even when they identify the same digest.
+    A digest can select a stored root not listed in `index.json`.
 - Examples:
   - `stable`
+
+This advertisement selects a document tree. It omits `parameters.reference`
+because the directory contains the Registry root, not an OCI layout:
 
 ```json
 {
@@ -756,11 +793,16 @@ discovery, including
   the selected OPC UA Server.
 - Constraints:
   - REQUIRED.
-  - MUST use the OPC UA portable NodeId string representation.
-  - A nonstandard namespace MUST be identified with `nsu=`, not a
-    persisted `ns=` index. The resolver maps that Namespace URI to the
-    selected Server's namespace table.
-  - Standard namespace identifiers MAY omit the namespace component.
+  - MUST use the [OPC 10000-6 v1.05.07 portable NodeId syntax][UA NodeId]
+    (Section 5.1.12, Table 5). For namespace zero, Producers and Consumers
+    MUST use only the identifier, for example `i=85`.
+  - In this profile the Producer MUST use `nsu=` for a nonstandard
+    namespace, not a persisted `ns=` index. The Consumer maps the
+    Namespace URI to the selected Server's namespace table.
+  - For a selected advertisement, the Consumer checks for
+    [unknown parameters](#514-parameters) first. If all names are known,
+    the Consumer reports `invalid_package` for an omitted or `null`
+    `parameters.registryroot`.
   - A Server table index or an Application URI MUST NOT be substituted
     for the endpoint or the Registry root.
 - Examples:
@@ -775,7 +817,9 @@ discovery, including
   - MUST be an absolute Application URI, not an endpoint URL inferred
     from its spelling.
   - When present, the selected Server application MUST match this
-    identity under the native binding's verification rules.
+    identity under [OPC UA application selection][OPC UA selection].
+    The Consumer reports `integrity_error` for an identity mismatch under
+    the [OPC UA resolver outcomes][OPC UA outcomes].
   - This assertion MUST NOT replace certificate and trust verification.
 - Examples:
   - `urn:example:ua:catalog-server`
@@ -788,17 +832,23 @@ discovery, including
   - OPTIONAL.
   - MUST be an absolute URI identifying the requested OPC UA transport
     profile.
-  - When resolving a selected advertisement, a Consumer that does not
-    recognize or support the requested profile MUST report
-    `unsupported_operation`. It MUST NOT drop the request to select a weaker
-    transport. The selected endpoint MUST match the requested profile under
-    the [native binding's selection rules][OPC UA selection].
+  - If the selected `opcua` advertisement requests an unrecognized or
+    unsupported `parameters.transportprofileuri`, the Consumer MUST report
+    `unsupported_operation`. It MUST NOT drop that constraint. The selected
+    endpoint MUST match the requested profile under the
+    [native binding's selection rules][OPC UA selection].
+    If no supported binding matches the caller's choice, the Consumer
+    reports `unsupported_binding` unless
+    [Section 6.2](#62-advertisement-selection) requires `policy_denied`.
 - Examples:
   - `http://opcfoundation.org/UA-Profile/Transport/uatcp-uasc-uabinary`
 
-The native binding's companion model is a proposal, not an adopted OPC
-Foundation xRegistry standard. This domain does not define a Cloud Library
-bridge, NodeSet export domain, or additional OPC UA Services.
+OPC 30460-1 RC2 is an unpublished companion draft. The
+[informative OPC UA binding][OPC UA scope] summarizes its mapping.
+[Section 10.7][OPC UA deployment] separately proposes `opcua-deploy/1` for
+implementations claiming that OPTIONAL [Federation profile][Deployment].
+This domain does not define a Cloud Library bridge, NodeSet export domain,
+or additional OPC UA Services.
 
 ### 5.7. Extensions
 
@@ -875,54 +925,58 @@ It is not the catalog-description Version or a binding revision pin.
 ### 6.1. Entry Selection
 
 A Consumer MUST select the containing catalog, Category, and catalog entry
-before interpreting advertisements. XIDs are resolved within that catalog
-only. When selecting by a label, the Consumer MUST name the collection and
-use [Core string matching][Core filter] and the
-[shared selector rules][Selectors].
+before interpreting advertisements. It resolves entry XIDs within that
+catalog only. When selecting by a label, the Consumer MUST name the
+collection and apply the [Federation selector rules][Selectors]. It matches
+the key exactly and compares literal values, including the empty string,
+under [Core's string equality rule][Core filter] at this draft's revision.
+An absent key does not match. This domain MUST NOT impose NFC normalization,
+language-key selection, or a case-sensitive alternate default.
 
-Label values are literal strings, including the empty string. An absent
-label does not match. String matching is case-insensitive under Core. This
-domain MUST NOT impose NFC normalization, language-key selection, or a
-case-sensitive alternate default. A Consumer MUST examine every necessary
-page before reporting a unique match. Zero matches yield `not_found`.
-Multiple matches yield `ambiguous`, not an arbitrary first entry.
+The Consumer MUST examine every necessary page before reporting a unique
+match or `not_found` for zero matches. It reports `ambiguous` for multiple
+matches under the [same visibility and completion rules][Selectors].
 
 The Consumer MUST select an explicit catalog-description Version if the
-caller supplied one. Otherwise it MUST use the Core default Version.
+caller supplied one. Otherwise it MUST use the
+[Core default Version][Core default].
 For a non-alias entry in document view, the Consumer obtains the selected
 description Version through the entry's Meta entity and Versions collection.
-For an alias entry, a document-view request for the Versions collection or
-a Version fails under [Section 3.3](#33-document-view). The Consumer MUST NOT
+For an alias entry, the server reports `cannot_doc_xref` for a document-view
+request for the Versions collection or a Version under
+[Section 3.3](#33-document-view). The Consumer applies the
+[binding's resolver outcome][Federation representations] and MUST NOT
 substitute API view for that request. It MUST NOT merge advertisements from
 different description Versions.
 
 ### 6.2. Advertisement Selection
 
-The Consumer, acting as the resolver, MUST follow this procedure:
+The Consumer MUST apply the following selection rules in order:
 
-1. The Consumer validates any `registryuri` on the selected description
-   Version and reads that Version's explicit `federationprofiles` array
-   in original order. Only omission supplies an empty array by default.
-   The Consumer validates every advertisement's
-   [common fields](#51-common-fields) before filtering. It preserves unknown
-   `binding` values as catalog data. It reports `invalid_package` for an
-   invalid `federationprofiles` value or malformed common fields, including
-   a present `null` in `federationprofiles`, `priority`, or `parameters`.
-   It also reports `invalid_package` if any advertisement declares `via`
-   but the selected description Version omits `registryuri`, even if the
-   advertisement would not be selected.
-2. The Consumer validates the selected description Version's `xregurl`,
-   if present, as an HTTP root. If explicit `http` advertisements also
-   exist, at least one decoded `endpoint` string MUST match the decoded
-   `xregurl` string exactly, without URI normalization. Otherwise the
-   Consumer MUST report `invalid_package`. It also reports `invalid_package`
-   if any matching explicit HTTP advertisement declares `via`. This check
-   precedes filtering, so an implicit candidate cannot bypass the
-   intermediary's access policy.
-3. A present `xregurl` contributes an implicit `http` candidate with that
-   endpoint, priority `0`, and empty parameters, ordered after the explicit
-   advertisements. Its selection defaults MUST NOT be inherited from a
-   different explicit candidate.
+1. The Consumer validates the selected description Version's `registryuri`
+   if present and reads that Version's `federationprofiles` array in
+   original order. Only omission supplies an empty array by default.
+   Before filtering, the Consumer validates every advertisement's
+   [common fields](#51-common-fields), including `endpoint`. It preserves
+   unknown `binding` values as catalog data. The Consumer reports
+   `invalid_package` for a malformed `registryuri`, an invalid
+   `federationprofiles` value, or malformed common fields. Examples include
+   embedded credentials in any endpoint and `null` in `federationprofiles`,
+   `priority`, or `parameters`. The Consumer also reports `invalid_package`
+   if any advertisement declares `via` but the selected description Version
+   omits `registryuri`.
+2. If the selected description Version supplies `xregurl`, the Consumer
+   validates it as an [HTTP root](#41-xregurl) and reports `invalid_package`
+   for an invalid value. Only when that Version supplies both `xregurl`
+   and explicit `http` advertisements does the Consumer compare their
+   decoded `endpoint` strings with the decoded `xregurl` string exactly,
+   without URI normalization. In that case the Consumer MUST report
+   `invalid_package` if none matches or if any matching advertisement
+   declares `via`.
+3. If `xregurl` is present, the Consumer appends an implicit `http`
+   candidate with that endpoint, priority `0`, and empty parameters after
+   the explicit advertisements. The Consumer MUST NOT inherit the implicit
+   candidate's defaults from an explicit candidate.
 4. The Consumer applies the caller's choice, if any, such as a `binding`
    value or an advertisement by original array position. If policy denies
    an explicitly selected advertisement, the Consumer reports `policy_denied`.
@@ -935,9 +989,10 @@ The Consumer, acting as the resolver, MUST follow this procedure:
 6. The Consumer orders eligible candidates by ascending priority, treating
    an omitted priority as `0`. It preserves original array order for equal
    priorities, including the appended implicit candidate.
-7. The Consumer selects the first candidate and validates its
-   [binding parameters](#514-parameters) before establishing the target
-   Registry context or performing the shared Federation operation.
+7. The Consumer selects the first candidate and validates only that
+   candidate's [binding parameters](#514-parameters) before contacting
+   the endpoint or establishing the target Registry context. For built-in
+   bindings, it checks unknown names before recognized values.
 
 Repeated advertisements are permitted. Exact duplicates do not create
 ambiguous Registry selection: the first equally ranked candidate wins.
@@ -954,23 +1009,24 @@ Priority neither replaces an explicit choice nor bypasses access policy.
 | Caller choice and policy leave multiple eligible candidates | Lower priority is preferred. Original array order breaks ties. |
 | Caller choice leaves one eligible candidate | That candidate is selected, regardless of a different candidate's lower priority. |
 | No caller choice | Priority and then original array order select among eligible candidates. |
-| Caller explicitly selects a denied advertisement, or policy denies all otherwise supported matching candidates | Report `policy_denied`. |
-| No supported candidate matches the choice, or none is supported when there is no choice | Report `unsupported_binding`, unless the caller explicitly selected a denied advertisement. |
+| Caller explicitly selects a denied advertisement, or policy denies all otherwise supported matching candidates | The Consumer reports `policy_denied`. |
+| No supported candidate matches the choice, or none is supported when there is no choice | The Consumer reports `unsupported_binding`, unless the caller explicitly selected a denied advertisement. |
 
 The [multiple-profiles example](samples/multi-profile-catalog.json)
 illustrates the candidate inputs.
 
-After selection, target XIDs and reads use the selected
-[federation Registry context][Federation identity] and
-[read operations][Federation read].
+After selection, the Consumer interprets target XIDs in the selected
+[Registry context][Federation terms] and uses the
+[Federation read operations][Federation read].
 
 ### 6.3. Consistency and Failure
 
-An entry's advertisements assert access to a common logical target; its
-contents can differ between access methods at a given instant. A Consumer MUST
-record the chosen catalog entry, description Version, advertisement, and binding
-revision separately from target entity IDs. It MUST NOT equate two target
-snapshots solely because their endpoint URLs, labels, or `registryid` values
+An entry's advertisements assert access to one logical target Registry.
+The target Registry's exposed contents can differ between access methods
+at a given instant. A Consumer MUST record the chosen catalog entry,
+description Version, advertisement, and binding revision separately from
+target entity IDs. It MUST NOT equate two target snapshots solely because
+their endpoint URLs, labels, or target Registry roots' `registryid` values
 match.
 
 The Consumer MUST apply the [shared Federation read procedure][Federation read]
@@ -1106,8 +1162,8 @@ selection, and `depends-on` does not enumerate all transitive dependencies.
 - Examples:
   - `{"purpose": "discovery", "note": ""}`
 
-Relationships MAY contain cycles and duplicate assertions. Consumers MUST
-NOT traverse them automatically as part of ordinary entry selection.
+Relationships MAY contain cycles and duplicate assertions. Consumers
+MUST NOT traverse them automatically as part of ordinary entry selection.
 An application explicitly traversing them MUST apply access policy,
 cycle detection, and finite depth and size limits, and MUST report limits
 rather than presenting truncated results as complete.
@@ -1121,16 +1177,19 @@ violates an attribute constraint and
 [`unknown_attribute`](../../../core/spec.md#unknown_attribute) when Core
 disallows an unrecognized attribute. This domain adds no Core error codes.
 
-Resolution uses the [shared federation error vocabulary][Errors]. An offline
-resolver reports `invalid_package` for malformed or contradictory catalog
-input and `unsupported_operation` for unknown parameters in a selected
-built-in profile. The
-[advertisement-selection procedure](#62-advertisement-selection)
-distinguishes `unsupported_binding` from `policy_denied`. If the resolver
-cannot read the selected endpoint, it MUST report the applicable
-[Federation error][Errors] rather than return an empty Registry as success.
-The Consumer reports `integrity_error` for
-[known conflicting advertisements](#63-consistency-and-failure). Under the
+During resolution, the Consumer reports `invalid_package` for malformed
+catalog metadata and structural conflicts under
+[Section 6.2](#62-advertisement-selection). That procedure distinguishes
+`unsupported_binding` from `policy_denied`. The Consumer reports
+`unsupported_operation` for [unknown parameters](#514-parameters) in the
+selected built-in advertisement. If the Consumer cannot read the selected
+endpoint, it MUST report the applicable [Federation error][Errors] rather
+than return an empty Registry as success.
+
+The Consumer reports `integrity_error` if
+[available evidence](#63-consistency-and-failure) shows that advertisements
+in the selected description Version identify different logical Registries,
+even without an expected identity. Under the
 [expected-identity check](#64-identity-check), the Consumer reports this code
 for conflicting caller and catalog expectations or for a missing or different
 valid root identity when one is expected. Malformed root identity data and
@@ -1139,7 +1198,7 @@ root read failures retain their distinct
 
 Normal dangling Core `xref` serialization is not a new federation error.
 A dangling descriptive relationship also does not invalidate its source
-entry. If a caller explicitly requests the missing target, the resolver
+entry. If a caller explicitly requests the missing target, the Consumer
 reports `not_found` for that separate operation.
 
 ## 9. Security Considerations
@@ -1154,8 +1213,8 @@ Consumers MUST apply policy to the selected scheme, destination, and
 operation before resolving an advertisement or explicitly following a
 relationship. They MUST protect against requests to unintended local or
 private services, filesystem escape, redirect loops, and resource
-exhaustion. Redirects MUST NOT cause credentials to be forwarded to an
-unauthorized destination.
+exhaustion. Consumers MUST NOT forward credentials to an unauthorized
+destination when following a redirect.
 
 Names, descriptions, labels, and websites MUST be treated as untrusted
 display data. Consumers MUST NOT execute catalog strings, repository hooks,
@@ -1174,21 +1233,21 @@ of the serving peer and route, not just a matching relayed value.
 
 ## 10. Semantic Validation
 
-Implementations validate the following semantics in addition to any
-checks performed using the derived schemas:
+On a catalog write, Producers and servers apply the
+[catalog model](#3-registry-model) and
+[base entry rules](#34-base-catalog-entries).
+They check identifiers, Core metadata, URI bases, advertisement constraints
+and [identity agreement across Versions](#48-registryuri). A catalog
+write does not require the server to contact an advertised endpoint.
+The server reports [Core errors](#8-error-handling).
 
-- Nonempty identifiers,
-- Absolute credential-free endpoints,
-- Binding-specific parameters,
-- Core metadata completeness,
-- URI bases,
-- HTTP consistency,
-- Exact `registryuri` agreement across description Versions,
-- The `via` dependency on `registryuri` and its exclusion of overlapping
-  `xregurl` access,
-- Deterministic selection.
-
-JSON object order cannot encode advertisement preference.
+During resolution, the Consumer applies
+[Section 6.2](#62-advertisement-selection)
+to the selected description Version. It checks `registryuri`, the common
+fields of all advertisements, `via` dependencies and `xregurl` consistency
+before filtering. It checks binding-specific parameters only after ranking
+and only for the selected advertisement. JSON object order cannot encode
+advertisement preference.
 
 Core and this specification govern when a derived description omits or
 conflicts with a constraint.
@@ -1217,7 +1276,13 @@ deployment evidence.
 [Core]: ../../../core/spec.md
 [Model]: ../../../core/model.md
 [HTTP]: ../../../core/http.md
+[HTTP bootstrap]: ../../bindings/http-federation.md#advertisement-and-bootstrap
 [Core IDs]: ../../../core/spec.md#singularid-id-attribute
+[Core types]: ../../../core/spec.md#data-types
+[Core attributes]: ../../../core/spec.md#attributes
+[Core default]: ../../../core/spec.md#default-version-of-a-resource
+[Core Version]: ../../../core/spec.md#version-entity
+[Core mismatch]: ../../../core/spec.md#mismatched_version_attribute
 [Core labels]: ../../../core/spec.md#labels-attribute
 [Core xref]: ../../../core/spec.md#cross-referencing-resources
 [Core doc]: ../../../core/spec.md#doc-flag
@@ -1226,18 +1291,33 @@ deployment evidence.
 [Core filter]: ../../../core/spec.md#filter-flag
 [Model attributes]: ../../../core/model.md#groupsstringresourcesstringattributes
 [Model hasdocument]: ../../../core/model.md#groupsstringresourcesstringhasdocument
+[Model matchversions]: ../../../core/model.md#attributesstringmatchversions
+[Group version]: ../../../core/model.md#groupsstringmodelversion
+[Resource version]: ../../../core/model.md#groupsstringresourcesstringmodelversion
+[Model compatibility]: ../../../core/model.md#groupsstringmodelcompatiblewith
 [Federation]: ../../federation/spec.md
+[Federation terms]: ../../federation/spec.md#notations-and-terminology
+[Federation representations]: ../../federation/spec.md#representations
+[Deployment]: ../../federation/spec.md#downstream-deployment
 [Selectors]: ../../federation/spec.md#selectors
 [Errors]: ../../federation/spec.md#errors
-[Federation identity]: ../../federation/spec.md#identity-and-references
 [Federation root identity]: ../../federation/spec.md#registry-identity
 [Federation read]: ../../federation/spec.md#read-operations
 [OPC UA]: ../../bindings/opcua.md
+[OPC UA scope]: ../../bindings/opcua.md#1-scope
+[OPC UA outcomes]: ../../bindings/opcua.md#111-federation-resolver-outcomes
+[OPC UA deployment]: ../../bindings/opcua.md#107-downstream-deployment
+[UA NodeId]: https://reference.opcfoundation.org/specs/OPC-10000-6/v1.05.07/5.1.12
 [OPC UA selection]: ../../bindings/opcua.md#101-advertisement-and-registry-selection
 [OPC UA references]: ../../bindings/opcua.md#102-structured-reference-resolution
 [RFC2119]: https://www.rfc-editor.org/rfc/rfc2119
 [RFC3986]: https://www.rfc-editor.org/rfc/rfc3986
 [File URI]: https://www.rfc-editor.org/rfc/rfc8089
+[File syntax]: https://www.rfc-editor.org/rfc/rfc8089#section-2
+[File advertisement]: ../../bindings/file.md#advertisement-and-file-uri
+[File layout]: ../../bindings/file.md#layout-selection-and-reads
+[OCI layout]: ../../bindings/oci.md#22-image-layout-selection
+[OCI selection]: ../../bindings/oci.md#21-distribution-selection
 [OCI Image]: https://github.com/opencontainers/image-spec/tree/v1.1.1
 [OCI Distribution]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md
 [OCI manifest reference]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-manifests

@@ -448,6 +448,8 @@ def test_file_document_tree_rejects_traversal_and_path_escape(
     ("endpoint", "code"),
     [
         ("file:///%FF", "invalid_package"),
+        ("file://user@localhost/registry", "invalid_package"),
+        ("file://nas/registry", "policy_denied"),
         ("file://localhost:80/registry", "invalid_package"),
         ("file:///registry/%2fdata", "policy_denied"),
         ("file:///registry/%2e%2e", "policy_denied"),
@@ -510,6 +512,62 @@ def test_mapping_decodes_identity_but_orders_stored_reference_bytes():
     files["registry.json"] = json.dumps(root).encode()
     with pytest.raises(FederationError, match="sorted by full XID"):
         DocumentTree(document.MemoryStore(files))
+
+
+def test_selective_read_checks_inline_siblings_but_not_separate_files():
+    records, documents = document.sample_records()
+    files = encode_tree(records, documents, inline=True)
+    root = json.loads(files["registry.json"])
+    version = next(item for item in nested_dicts(root) if item.get("xid") == V2 and "ancestorid" in item)
+    version["ancestorid"] = "missing"
+    files["registry.json"] = json.dumps(root).encode()
+    with pytest.raises(FederationError, match="Missing Version ancestor") as error:
+        DocumentTree(document.MemoryStore(files)).document(V1)
+    assert error.value.code == "invalid_package"
+
+    split = encode_tree(records, documents, paths={V2: "other.json"})
+    del split["other.json"]
+    reader = DocumentTree(document.MemoryStore(split))
+    assert reader.document(V1) == AUTHORED_JSON
+    assert "other.json" not in reader.reads
+    with pytest.raises(FederationError) as error:
+        reader.document(V2)
+    assert error.value.code == "invalid_package"
+
+
+def test_mapping_derives_full_model_from_historical_expansion():
+    records, documents = walkthrough_source()
+    registry = records[0]
+    original = {"$include": "mutable.json"}
+    registry["modelbase"] = "https://models.example.test/root.json"
+    registry["resolvedmodelsource"] = registry["entity"]["modelsource"]
+    registry["entity"]["modelsource"] = original
+    reader = DocumentTree(document.MemoryStore(encode_tree(records, documents)))
+    result = reader.model()
+    assert result["modelsource"] == original
+    assert result["modelbase"] == registry["modelbase"]
+    assert result["resolvedmodelsource"] == registry["resolvedmodelsource"]
+    asset = result["model"]["groups"]["documents"]["resources"]["assets"]
+    assert asset["hasdocument"] is True
+    assert asset["versionmode"] == "manual"
+    assert asset["attributes"]["asseturl"]["type"] == "uri"
+    assert asset["metaattributes"]["xref"]["type"] == "xid"
+    assert reader.reads == ["registry.json"]
+
+    del registry["resolvedmodelsource"]
+    with pytest.raises(FederationError) as error:
+        encode_tree(records, documents)
+    assert error.value.code == "invalid_package"
+
+
+def test_mapping_checks_portable_case_collisions_without_normalizing():
+    records, documents = document.sample_records()
+    with pytest.raises(FederationError, match="Duplicate fixture path"):
+        encode_tree(records, documents, document_paths={V1: "stra\u00dfe", V2: "STRASSE"})
+    paths = {V1: "caf\u00e9", V2: "cafe\u0301"}
+    reader = DocumentTree(document.MemoryStore(encode_tree(records, documents, document_paths=paths)))
+    assert reader.document(V1) == AUTHORED_JSON
+    assert reader.document(V2) == b""
 
 
 FORMS = ("split", "inline", "mixed")
@@ -622,5 +680,12 @@ def test_split_inline_and_mixed_mappings_return_identical_reads(tmp_path):
     assert list(expected["selection " + ITEM + "/versions"][1]["entities"]) == ["v2"]
     assert list(expected["selection /mirrors/local/assets"][1]["entities"]) == ["copy"]
     assert expected["metadata " + V1][1]["entity"] == {**V1_ENTITY, "self": "#/entity"}
-    assert expected["model"] == ("ok", {"modelsource": EXPECTED_MODEL})
+    status, result = expected["model"]
+    assert status == "ok"
+    assert result["modelsource"] == EXPECTED_MODEL
+    groups = result["model"]["groups"]
+    assert "ximportresources" not in groups["mirrors"]
+    assert groups["mirrors"]["resources"]["assets"] == groups["documents"]["resources"]["assets"]
+    assert groups["mirrors"]["resources"]["assets"]["attributes"]["purpose"]["type"] == "string"
+    assert "noteurl" not in groups["documents"]["resources"]["notes"]["attributes"]
     assert expected["capabilities"] == ("ok", EXPECTED_CAPABILITIES)

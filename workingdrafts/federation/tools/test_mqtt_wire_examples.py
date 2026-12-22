@@ -77,6 +77,7 @@ def navigation_request(uri, bases):
     "document/read/documents/Main/assets/item",
     "document/read/documents/Main/assets/item/versions/V2",
     "model/read",
+    "modelsource/read",
     "capabilities/read",
 ])
 def test_direct_navigation_keeps_route_root_slash_and_exact_xid(route):
@@ -114,10 +115,17 @@ def test_navigation_rejects_a_read_under_multiple_authorized_bases():
 
 
 @pytest.fixture
-def root_read():
+def read_examples():
     examples = DRAFT.split("\n## Read Examples\n", 1)[1].split("\n## ", 1)[0]
-    packets = (json.loads(body) for body in re.findall(r"^```json\n(.*?)\n```$", examples, re.M | re.S))
-    return next(packet for packet in packets if packet.get("topic") == "registries/supplier/read/")
+    return [json.loads(body) for body in re.findall(r"^```json\n(.*?)\n```$", examples, re.M | re.S)]
+
+
+def test_published_document_and_metadata_locators_retrieve_distinct_routes(read_examples):
+    exchange = next(packet for packet in read_examples if "request" in packet)
+    metadata = exchange["reply"]["payload"]["result"]["value"]["metadata"]
+    base = "registries/supplier"
+    assert navigation_request(metadata["self"], [base]) == (base + "/read" + metadata["xid"], {})
+    assert navigation_request(metadata["documenturl"], [base]) == (exchange["request"]["topic"], {})
 
 
 def request_arguments(payload, properties, user_properties):
@@ -153,8 +161,8 @@ def request_arguments(payload, properties, user_properties):
     return 200, arguments
 
 
-def test_published_empty_root_read_matches_json_empty_object(root_read):
-    root = root_read
+def test_published_empty_root_read_matches_json_empty_object(read_examples):
+    root = next(p for p in read_examples if p.get("topic") == "registries/supplier/read/")
     assert root["payload"] == ""
     properties = {
         name: root[name] for name in ("contenttype", "payloadformatindicator") if name in root

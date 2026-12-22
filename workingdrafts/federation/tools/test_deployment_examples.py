@@ -49,7 +49,7 @@ class Stage:
 
 @dataclass(frozen=True)
 class Token:
-    state: tuple[int, str, str, int]
+    state: tuple[int, str, str, int, bool]
     expires: int
 
     @property
@@ -86,7 +86,7 @@ class ExampleReceiver:
     def target_state(self, target):
         self.authorize(target)
         mode = "replace" if target in self.versions else "create"
-        return (self.grant, target, mode, self.generation)
+        return (self.grant, target, mode, self.generation, self.hasdocument)
 
     def inspect(self, target):
         return Token(self.target_state(target), self.clock + 2)
@@ -160,6 +160,8 @@ class ExampleReceiver:
             or expected.mode != stage.mode
         ):
             reject("stale_precondition")
+        if (stage.descriptor is not None) != self.hasdocument:
+            self._reject_commit(stage_id, "validation_error")
         if stage.descriptor is not None and describe(stage.data) != stage.descriptor:
             self._reject_commit(stage_id, "integrity_error")
         metadata = metadata or {}
@@ -347,6 +349,19 @@ def test_metadata_only_and_empty_documents_are_distinct():
     assert ExampleReceiver().write(V1, b"") == (b"", {})
 
 
+def test_changed_document_model_invalidates_token_before_descriptor_validation():
+    receiver = ExampleReceiver()
+    stage = receiver.begin(V1, "create", describe(b""))
+    token = receiver.inspect(V1)
+    receiver.hasdocument = False
+
+    with pytest.raises(FederationError, match="stale_precondition"):
+        receiver.commit(stage, token)
+    with pytest.raises(FederationError, match="validation_error"):
+        receiver.commit(stage, receiver.inspect(V1))
+    assert V1 not in receiver.versions
+
+
 @pytest.mark.parametrize(("document", "error"), [
     pytest.param(None, "unsupported_operation", id="metadata-only"),
     pytest.param(b"", "limit_exceeded", id="zero-byte-document"),
@@ -442,9 +457,10 @@ def test_deployment_uses_the_open_publication_after_the_channel_moves():
         return objects[json.dumps(reference, sort_keys=True)]
 
     channels = Channels()
+    channel = context["channel"]["reference"]["resource"]
     first = context["snapshot"]
-    channels.create("stable", context["scope"], first, read)
-    pinned = deepcopy(channels.records["stable"]["head"])
+    channels.create(channel, context["scope"], first, read)
+    pinned = deepcopy(channels.records[channel]["head"])
     snapshot = check_snapshot(pinned, read)
     descriptor = snapshot["documents"][0]["content"]
     data = read(descriptor["reference"])
@@ -460,12 +476,12 @@ def test_deployment_uses_the_open_publication_after_the_channel_moves():
     second["reference"]["version"] = f"/publications/team/snapshots/{new_digest}/versions/manifest"
     second.update(digest="sha256:" + new_digest, size=len(new_manifest))
     objects[json.dumps(second["reference"], sort_keys=True)] = new_manifest
-    channels.move("stable", 1, second, read)
+    channels.move(channel, 1, second, read)
 
     for offset in range(2, len(data), 2):
         receiver.append(stage, offset, data[offset:offset + 2])
     assert receiver.commit(stage, receiver.inspect(V1))[0] == data
-    assert channels.records["stable"]["head"] == second
+    assert channels.records[channel]["head"] == second
     assert check_snapshot(pinned, read) == snapshot
 
 

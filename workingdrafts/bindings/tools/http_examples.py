@@ -49,7 +49,7 @@ def request_url(endpoint, modelsource, operation, target):
 
 
 def literal_filter(selector):
-    """Return a safely expressible Core filter, or None for local comparison."""
+    """Encode syntax only; callers must also establish equivalent selector semantics."""
     _require(isinstance(selector, dict) and set(selector) == {"label", "value"},
              "Selector requires label and value")
     key, value = selector["label"], selector["value"]
@@ -133,6 +133,19 @@ def _next_link(header, request_url):
     _require(len(next_urls) <= 1, "Multiple next links")
     _require(len(counts) <= 1, "Conflicting page counts", "inconsistent_snapshot")
     return (next_urls[0] if next_urls else None, next(iter(counts), None))
+
+
+def _same_metadata(left, right):
+    # Python equates False with 0 and True with 1; JSON keeps them distinct.
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _same_metadata(value, right[key]) for key, value in left.items()
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(map(_same_metadata, left, right))
+    return left == right
 
 
 def _weak_etag(value):
@@ -251,20 +264,23 @@ def interpret_transcript(
         if status == 304:
             _require(not encoded, "304 cannot supply replacement bytes")
             cached = cache.get(url)
-            _require(cached is not None, "304 has no applicable cached response",
-                     "inconsistent_snapshot")
-            _require(cached["headers"].get("vary") != "*", "Vary prevents cache reuse",
-                     "inconsistent_snapshot")
+            _require(cached is not None, "304 has no applicable cached response", "unavailable")
+            _require(cached["headers"].get("vary") != "*",
+                     "Vary prevents cache reuse", "unavailable")
             _require(cached["request"] == {
                 k: v for k, v in request_headers.items() if not k.startswith("if-")
-            }, "304 authorization or representation scope changed", "inconsistent_snapshot")
+            }, "304 has no cached response in this scope", "unavailable")
             tag = cached["headers"].get("etag")
-            condition = request_headers.get("if-none-match", "")
-            _require(tag and _etag_matches(condition, tag),
-                     "304 does not match the cached validator", "inconsistent_snapshot")
+            condition = request_headers.get("if-none-match")
+            _require(tag and condition and _etag_matches(condition, tag),
+                     "304 has no matching cached validator", "unavailable")
             if "etag" in headers:
-                _require(_weak_etag(headers["etag"]) == _weak_etag(tag),
-                         "304 changed representation validator", "inconsistent_snapshot")
+                response_tag = headers["etag"]
+                if response_tag.startswith("W/"):
+                    matches = _weak_etag(response_tag) == _weak_etag(tag)
+                else:
+                    matches = response_tag == tag
+                _require(matches, "304 has no applicable cached validator", "unavailable")
             cached["headers"].update(headers)
             value = cached["value"]
             cache_reused = True
@@ -332,11 +348,11 @@ def interpret_transcript(
                     validate_xid(collection_scope, collection=True)
                 for key, entity in body.items():
                     _require(isinstance(entity, dict), "Collection member is not metadata")
-                    _require(key not in members, "Repeated collection member",
-                             "inconsistent_snapshot")
                     if "xid" in entity:
                         _require(entity["xid"] == collection_scope + "/" + key,
                                  "Collection member XID disagrees with its key")
+                    _require(key not in members or _same_metadata(members[key], entity),
+                             "Conflicting collection member", "inconsistent_snapshot")
                     members[key] = entity
                 next_url, count = _next_link(headers.get("link", ""), url)
                 if count is not None:

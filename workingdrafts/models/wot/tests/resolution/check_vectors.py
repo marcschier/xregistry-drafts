@@ -85,8 +85,11 @@ def floor_for(case):
         raise OutcomeError("invalid-type-link")
     is_td = reference["kind"] in TD_REFERENCE_KINDS
     expected_term = "td:minVersion" if is_td else "tm:minVersion"
-    if "floorTerm" in reference and not ("minVersion" in reference and reference["floorTerm"] == expected_term):
+    if "floorTerm" in reference and (
+        "minVersion" not in reference or reference["floorTerm"] not in (expected_term, "uav:minVersion")
+    ):
         raise OutcomeError("invalid-floor")
+    effective = validate_floor(floor) if "minVersion" in reference else None
     if reference["kind"] == "type" and document:
         links = document["typeLinks"]
         model_present = "version.model" in document
@@ -95,13 +98,11 @@ def floor_for(case):
         matches = [link for link in links if link["target"] == reference["target"]]
         if len(matches) != 1 or matches[0].get("minVersion") != floor:
             raise ValueError("reference must project one unambiguous document type link")
-        effective = validate_floor(floor) if floor is not None else None
         if model_present:
             implicit = validate_floor(model)
             if effective is None or effective < implicit:
                 effective = implicit
-        return effective
-    return validate_floor(floor) if floor is not None else None
+    return effective
 
 
 def parse_version_id(text):

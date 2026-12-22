@@ -278,7 +278,7 @@ def map_registry_root(
     if parameters.get("applicationuri", application_uri) != application_uri:
         raise FederationError("integrity_error", "Application identity mismatch")
     if parameters.get("transportprofileuri", transport_uri) != transport_uri:
-        raise FederationError("unsupported_binding", "Transport profile mismatch")
+        raise FederationError("unsupported_operation", "Transport profile mismatch")
     root = validate_registry_root(parameters.get("registryroot"))
     namespaces = validate_namespace_array(namespace_array)
     return {

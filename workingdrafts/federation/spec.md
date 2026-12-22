@@ -9,7 +9,7 @@
 <!-- words: comparisonunavailable coreerror maxchunkbytes maxcontrolbytes maxdocumentbytes -->
 <!-- words: maxpreconditionageseconds maxstagebytes maxstages nextoffset readablefields -->
 <!-- words: stagelifetimeseconds statemarker writablefields -->
-<!-- words: filetype -->
+<!-- words: filetype documenturl statuscode -->
 <!-- words: registryuri expectedregistryuri uriabsolute -->
 
 ## Abstract
@@ -69,9 +69,10 @@ therefore read through one access point without storing all content there.
 The [Registry domain](../models/registry/spec.md) contains a hierarchy of
 `categories` and `registries` for describing source Registries and
 their access methods. A resolver uses this catalog to discover sources.
-Each catalog entry is a metadata-only Resource describing another Registry,
-not the root of that Registry. When an API server performs resolution, its
-consumer need not query or see the catalog.
+Each catalog entry is a metadata-only Resource describing another Registry
+or a website listed for discovery. The entry is not a Registry root. When
+an API server performs resolution, its consumer need not query or see the
+catalog.
 
 The resolver reads an advertisement from a Version of the catalog entry,
 then uses that advertisement's endpoint and binding to open the described
@@ -98,7 +99,8 @@ to perform those reads. The
 Native bindings do not require an HTTP facade.
 
 An authorized sender can explicitly [deploy](#downstream-deployment) selected
-content to one destination over HTTPS, OPC UA, or MQTT. Deployment does not
+content to one destination over HTTPS, MQTT, or the OPTIONAL OPC UA
+deployment profile defined by these drafts. Deployment does not
 perform bidirectional synchronization, automatic propagation, replication,
 or write-through. This specification does not define global entity
 identifiers, arbitrary merge precedence, or discovery of dependencies inside
@@ -145,9 +147,9 @@ Version ID.
 
 The catalog's `registryid`, its entry's `registryid`, and the described
 Registry root's `registryid` have different scopes. Their values need not
-match. A catalog-description `versionid`, target Resource's Version ID, OCI
-digest, Git commit, and endpoint address MUST NOT be treated as
-interchangeable.
+match. A catalog-description Version's `versionid`, a target Version's
+`versionid`, an OCI digest, a Git commit, and an endpoint address MUST NOT
+be treated as interchangeable.
 
 Equal `registryid` values, endpoints, or catalog entry XIDs do not
 establish [Registry identity](#registry-identity).
@@ -179,8 +181,8 @@ sources; the client performs selection and reads the selected content.
 For this view, the producer does not contact source Registries or return
 possible matches from them. A client without federation support reads only
 the supplied local view. A federation-aware client uses the catalog to obtain
-independently maintained descriptions and access advertisements, which its
-credentials and composition policy do not necessarily contain. Callers with
+independently maintained descriptions and access advertisements that the
+client's credentials and composition policy need not contain. Callers with
 a known source endpoint can bypass catalog discovery, as described under
 [Read Operations](#read-operations).
 
@@ -326,12 +328,11 @@ and contact a source Registry again. With the capability absent or set to
 `consumer`, it follows the local-first process in the next section.
 
 The value applies to the selected Registry root, access context, and revision.
-A capture MUST retain the value appropriate to its resulting view rather
-than copy `producer` from an upstream view whose composition it has not
-preserved. Consumers MUST retain that choice throughout the operation. If
-the value changes during an attempt to capture a consistent state across
-multiple reads, the outcome is
-`inconsistent_snapshot`.
+The snapshot producer MUST retain the value appropriate to the captured
+view rather than copy `producer` if the capture does not preserve the
+upstream view's composition. Consumers MUST retain that choice throughout the
+operation. If the value changes during an attempt to capture a consistent
+state across multiple reads, the resolver reports `inconsistent_snapshot`.
 
 Resolution ownership does not promise immutability or offline completeness.
 A producer-resolved HTTP view can be live. A local snapshot can declare
@@ -390,9 +391,9 @@ entry does not include it in a particular composed view, assign it
 precedence, or authorize access.
 For example, a shared catalog can list suppliers for several applications
 while one application's view selects only its approved suppliers. Either the
-catalog or the policy can change independently. The `priority` inside a
-catalog entry orders that entry's access advertisements, not different source
-Registries. See
+catalog or the policy can change independently. Each advertisement's
+`priority` orders access methods in the selected catalog-description
+Version, not different source Registries. See
 [Discovery and Binding Selection](#discovery-and-binding-selection).
 
 If the local view does not supply a Resource path, the resolver selects the
@@ -434,8 +435,8 @@ For an exact Group or Resource read, or a read below one of those paths, the
 resolver MUST check the applicable Group and Resource siblings on the
 requested path before returning the result. For each of those paths that
 is present in the composed view, the resolver checks for a visible sibling
-with a different, case-equivalent spelling. It checks Group ancestors even when the
-requested descendant is absent.
+with a different, case-equivalent spelling. It checks Group ancestors even
+when the requested descendant is absent.
 
 The resolver MAY use the composition policy or complete membership
 information that applies to the selected view and access context. Otherwise,
@@ -459,8 +460,9 @@ Version metadata, and documents. The resolver MUST follow this procedure
 for those reads:
 
 1. The resolver checks the requested Resource path in the local Registry
-   view. A present local Resource wins, including a local alias. A resolver MUST NOT fill its
-   missing Version or unavailable document from another Registry.
+   view. A present local Resource wins, including a local alias. The
+   resolver MUST NOT use another Registry to supply a missing Version
+   or unavailable document of the local Resource.
 2. If the Resource is absent locally, the resolver visits eligible sources
    in configured order. For a catalog-based source, it selects a
    catalog-description Version and then one binding under
@@ -485,18 +487,21 @@ for those reads:
    a Version or document error from that origin. The resolver reads the
    winning Resource's Versions collection only from that origin. It selects
    the requested Version or the Core default Version only when the requested
-   representation requires one. A standalone Meta read does not require
-   selecting a Version. All Meta, Versions collection, Version, and
-   document reads for the Resource in this operation MUST use the winning
-   origin and retain the revision pin if one was selected. The resolver MUST
-   NOT merge Version sets across origins. It applies the
+   representation requires one. A standalone Meta request does not name
+   a Version. The resolver includes any Version metadata the selected
+   binding requires, for example under the
+   [directory mapping][mapping-reads] or [OCI][oci-reads].
+   For all Meta, Versions collection, Version, and document reads for
+   that Resource in this operation, the resolver MUST use the winning
+   origin and retain any selected revision pin. The resolver MUST NOT
+   merge Version sets across origins. It applies the
    [document-view alias rules](#representations) to that result.
 6. The resolver advances to the next eligible source only if it establishes
    that no eligible Resource mapped to the requested path is present in
    the selected source context. If the preferred Resource is not the only
    eligible candidate, its `not_found` alone does not establish absence
-   at the path. The composed view reports the Resource absent only after
-   exhausting the eligible sources.
+   at the path. The resolver reports `not_found` for an absent Resource
+   only after exhausting the eligible sources.
    A `not_found` from a different stage, such as a failure to
    establish the selected Registry root, does not establish that the
    Resource is absent.
@@ -578,9 +583,9 @@ view or an eligible source only on confirmed absence of all eligible Groups
 mapped to that path in that Registry context. If the local lookup and all
 eligible sources confirm absence, the Group is absent. Failure to establish
 the source Registry root or access context does not confirm Group absence,
-even if it reports `not_found`. The resolver MUST report that failure or
-another lookup failure, such as a timeout, access denial, or invalid
-response, rather than advance. The resolver applies the
+even if the binding reports `not_found`. The resolver MUST report that
+failure or another lookup failure, such as a timeout, access denial, or
+invalid response, rather than advance. The resolver applies the
 [case-sibling checks](#local-resources-and-ordered-sources) before returning
 the exact Group result or reporting the Group absent as `not_found`.
 
@@ -620,8 +625,8 @@ collection. Reaching that end does not prove that the pages represent one
 immutable state. See [Selectors](#selectors) for how page completion
 affects a unique match.
 
-The client-side model performs the same selection locally. A consumer that
-already selected exactly one source bypasses composition and uses the
+In client-side resolution, the consumer performs the same selection locally.
+A consumer that selected exactly one source bypasses composition and uses the
 single-source read operations below.
 
 ### Example: Select After Applying Shadows
@@ -680,9 +685,10 @@ metadata can be returned as follows:
 
 Here `self` belongs to the consumer-facing Registry, not source B. A document
 read returns `source B version v7` followed by one newline. The resolver
-retains separate origin information, illustrated below. The example omits
-the catalog entry's exact identity, advertisement selection, and description
-Version. This is resolver context, not an additional Core attribute or a
+retains separate origin information, illustrated below. In this example,
+`registryid` identifies source B's Registry root, not its catalog entry.
+The example omits the catalog entry's exact identity, advertisement selection,
+and description Version. This is resolver context, not a Core attribute or a
 new HTTP response envelope:
 
 ```json
@@ -697,7 +703,7 @@ new HTTP response envelope:
 }
 ```
 
-The live HTTP source in this example has no immutable revision pin.
+The live HTTP source in this example does not supply an immutable revision pin.
 In producer resolution the server supplies this context through its documented
 origin-reporting mechanism, described under [Read Operations](#read-operations).
 In an unfiltered collection result for this example, `item` has local origin
@@ -725,16 +731,17 @@ When the resolver tries a catalog-based source, it chooses an access method
 from that catalog entry's advertisements before looking up the Resource.
 
 A resolver MUST select a catalog-description Version before interpreting its
-advertisements. In the absence of an explicit description Version, it MUST
-use the catalog Resource's Core
+advertisements. If the caller does not specify a description Version, the
+resolver MUST use the catalog Resource's Core
 [default Version](../../core/spec.md#default-version-of-a-resource).
 A resolver MUST NOT infer an API from `weburl`, a label, a category name,
 or a descriptive relationship.
-A website-only entry is valid catalog data, but has no advertisement to
-resolve and yields `unsupported_binding`.
+A website-only entry is valid catalog data. The resolver reports
+`unsupported_binding` because the entry does not advertise an access method.
 
-The domain's `federationprofiles` array contains advertisements with
-`binding`, `endpoint`, OPTIONAL `priority`, OPTIONAL `parameters`, and
+The selected description Version's `federationprofiles` array contains
+explicit advertisements with `binding`, `endpoint`, OPTIONAL `priority`,
+OPTIONAL `parameters`, and
 OPTIONAL [`via`](../models/registry/spec.md#515-via). `binding` values are
 case-sensitive. The values defined by this family are:
 
@@ -743,19 +750,25 @@ case-sensitive. The values defined by this family are:
 | `http` | HTTP(S) Registry root | None. |
 | `oci` | `oci://host/repository` | `reference`: tag or `sha256` digest. |
 | `git` | HTTPS repository URL | `revision`: full ref or complete object ID. `path` defaults to `xregistry`, with an empty string selecting the repository root. |
-| `file` | File URI selecting a directory | `layout`: `document-tree` or `oci-layout`. `reference` for OCI layout selection only. |
+| `file` | File URI selecting a directory | `layout`: `document-tree` or `oci-layout`. `reference` is REQUIRED for `oci-layout` and MUST be absent for `document-tree`. |
 | `opcua` | Native UA endpoint URL | `registryroot`: [portable NodeId](../bindings/opcua.md#101-advertisement-and-registry-selection). OPTIONAL `applicationuri` and `transportprofileuri`. |
 | `mqtt` | `mqtts://host[:port]` | `topicbase`: concrete MQTT topic base for the [exposed Registry view](../bindings/mqtt.md#advertisement). |
 
 The resolver MUST apply the Registry domain's
 [common advertisement field rules](../models/registry/spec.md#51-common-fields)
 and [advertisement-selection procedure](../models/registry/spec.md#62-advertisement-selection).
-The procedure checks common fields before filtering, then checks the
-binding-specific parameters of the selected advertisement before accessing
-the target Registry. Only omission supplies the common-field defaults:
-for example, an unsupported advertisement with `priority: null` still
-fails with `invalid_package`. The bindings define supported transports
-and parameter grammars.
+Before filtering, the resolver checks every advertisement's common fields.
+For example, it reports `invalid_package` for an endpoint with embedded
+credentials or a `null` value of `priority`, even on an unsupported binding.
+Only omission supplies the common-field defaults. A valid `xregurl` on
+the selected description Version adds an implicit `http` candidate with
+priority `0` and empty parameters after the explicit advertisements.
+
+The resolver checks binding-specific parameters only for the selected
+advertisement, before contacting the endpoint. For a built-in binding it
+checks for unknown parameter names before validating recognized values
+under the [Registry parameter rules](../models/registry/spec.md#514-parameters).
+The bindings define supported transports and parameter grammars.
 
 Once an advertisement has been selected, the resolver MUST NOT fall back to
 another advertisement after a failure. The caller MAY inspect the failure
@@ -772,16 +785,19 @@ authorize the serving peer and configured route for that intermediary
 and expected Registry. The binding does not authenticate the target
 Registry merely by authenticating the transport peer.
 
-The Registry domain's
-[selection table](../models/registry/spec.md#62-advertisement-selection)
-applies this order to the
-[multi-profile catalog](../models/registry/samples/multi-profile-catalog.json).
-The implicit HTTP advertisement has priority zero even when an explicit
-HTTP advertisement has priority 20. The catalog entry's selected description
-Version is not the target Registry's snapshot revision. With
-[Resource shadowing](#local-resources-and-ordered-sources), a local hit
-needs no advertisement to select its origin. A case-sibling check can
-still need one. If the Resource is absent locally, the resolver tries
+For example, suppose the caller selects `http` in the
+[multi-profile catalog](../models/registry/samples/multi-profile-catalog.json)
+and policy permits both HTTP candidates. In description Version `1`,
+the implicit candidate from `xregurl` has priority `0` ahead of the
+explicit candidate at `20`. In default description Version `2`, the
+explicit HTTP advertisement omits `priority`. Both candidates have
+priority `0`, so the explicit one wins the tie.
+
+The selected description Version is not the target Registry's snapshot
+revision. With [Resource shadowing](#local-resources-and-ordered-sources),
+a local hit does not require an advertisement to select its origin.
+A case-sibling check can still need one. If the Resource is absent
+locally, the resolver tries
 sources in policy order, using the selected binding for each one. The
 first source to supply the Resource determines its origin.
 
@@ -833,9 +849,10 @@ For each single-source binding read, the resolver MUST follow this procedure:
 2. It obtains the model and checks supported Core and binding versions
    before interpreting entities.
 3. It obtains or derives the enabled capabilities of the selected view
-   through the binding without inventing support for filters, writes, atomic
-   snapshots, or inline representations. It reads the exposed view without
-   traversing the selected source's catalog as part of this operation.
+   through the binding. It reports only supported capabilities, including
+   any filters, writes, atomic snapshots, or inline representations.
+   It reads the exposed view without traversing the selected source's
+   catalog as part of this operation.
 4. If a Registry identity is expected, it reads the selected root in the
    same context and applies the [identity check](#registry-identity)
    before resolving the target or returning a result. It reuses a root read
@@ -860,9 +877,10 @@ permits disclosure. It MUST omit the value otherwise. Unlike the source
 context, the value identifies the supplying Registry across bindings and
 hops, not the path by which the result arrived. For catalog-based
 access, it MUST also identify the chosen advertisement and catalog-description
-Version. A standalone endpoint or local data has no selected catalog
-advertisement unless the resolver obtained it through the catalog. Origin
-information MUST be returned separately from Core identity attributes.
+Version. The resolver identifies a catalog advertisement for a standalone
+endpoint or local data only if it selected that source through the catalog.
+The resolver MUST return origin information separately from Core identity
+attributes.
 
 For a successful `document` result that returns domain bytes or an external
 document locator, the origin XID MUST be that of the exact Version that
@@ -901,14 +919,19 @@ resolution-owner signal.
 A resolver MAY bypass catalog discovery when the caller supplies a standalone
 endpoint, but MUST still establish all other context.
 
-If a model is captured, the package MUST preserve enough model source to
+When capturing a model, the producer MUST preserve enough model source to
 retain Resource type sharing. An expanded model alone can obscure
 [`ximportresources`](../../core/model.md#reuse-of-resource-definitions)
 provenance.
-[Included model documents](../../core/model.md#includes-in-the-xregistry-model-data)
-MUST be available within the captured scope or through immutable checked
-references. For offline-complete interpretation, all model material needed
-MUST be available without network access, even if a reference is immutable.
+The producer MUST preserve the expansion of
+[model includes](../../core/model.md#includes-in-the-xregistry-model-data)
+that established the captured model. The included documents MUST be
+available within the captured scope or through immutable checked references
+as permitted by the binding. If the producer cannot recover that expansion,
+it MUST NOT claim a conforming capture. The resolver MUST NOT fetch mutable
+includes again to reconstruct the model.
+For offline-complete interpretation, all necessary model material MUST be
+available without network access, even if a reference is immutable.
 A consumer MUST NOT accept unknown Core versions merely because a document
 parses.
 
@@ -937,8 +960,8 @@ for that view, including member origins on every collection page.
 A consumer MUST NOT repeat the producer's resolution. A consumer
 resolving sources itself MUST track each selected source and assemble
 the origin information defined above. Ordinary independent Registry replies
-need not report origins; the consumer MUST NOT invent a revision or a
-catalog selection on behalf of the serving Registry.
+need not report origins. The consumer MUST NOT attribute a revision or
+catalog selection to the serving Registry without evidence.
 
 The resolver MUST apply [Selectors](#selectors) to the visible collection.
 A selector is not an MQTT payload member. The resolver MUST honor native
@@ -1005,8 +1028,8 @@ it for the lifetime of the Registry and MUST NOT assign it to another
 Registry, including after deletion.
 
 The value MUST be an absolute URI without a fragment. Resolvers MUST
-compare decoded strings exactly, without URI normalization. They MUST
-NOT use `registryuri` as an endpoint, a base for XIDs or references, or a
+compare decoded strings exactly, without URI normalization. They
+MUST NOT use `registryuri` as an endpoint, a base for XIDs or references, or a
 retrieval instruction, even when it uses HTTP or HTTPS.
 
 A binding, intermediary, or replica that exposes the same logical
@@ -1072,20 +1095,23 @@ views and alias reads.
 
 ### Remote References and Composition
 
-A Version's `<RESOURCE>url` references a domain document. A consumer MUST
-NOT interpret it as remote Resource metadata or as a request to import
-Versions.
-Reading its bytes does not change the identity of the describing Version.
+For a document-bearing type, the Version's
+[Core `<RESOURCE>url`](../../core/spec.md#resourceurl-attribute) identifies
+its external document. A consumer MUST NOT interpret the locator as remote
+Resource metadata or a request to import Versions. Reading the document
+does not change the identity of the describing Version. On a metadata-only
+type, a [model-admitted extension](../../core/spec.md#extensions) of the
+same name is ordinary metadata, not a document locator.
 
 A projected Registry MAY expose locally modeled Resources representing
 external content. Any `xref` it exposes MUST satisfy Core within that
 Registry. A projection MUST NOT treat Resources as identical solely because
 their XIDs collide. When projecting source Registries into a federated view,
-use the [composition policy](#local-resources-and-ordered-sources) to select
-the Resource and its origin for a visible path. A projected Registry that
-exposes locally modeled Resources for external content without using that
-ordered source selection MUST report `ambiguous` if competing eligible
-origins for one exposed path remain unresolved.
+the resolver uses the [composition policy](#local-resources-and-ordered-sources)
+to select the Resource and its origin for a visible path. A projected
+Registry that exposes locally modeled Resources for external content without
+using that ordered source selection MUST report `ambiguous` if competing
+eligible origins for one exposed path remain unresolved.
 
 When projecting a winning alias whose target exists in the source,
 the outward `meta.xref` MUST identify that same target Resource. If the
@@ -1099,8 +1125,9 @@ apply to the projected alias.
 If the target is confirmed absent in the source, the resolver MUST
 preserve the dangling reference when it remains dangling under the
 ordinary outward mapping. If another Resource occupies that outward
-path, the projection fails. A denied lookup or insufficient evidence
-does not establish that the source target is absent.
+path, the resolver reports `unsupported_operation` for a result requiring
+that projection. A denied lookup or insufficient evidence does not establish
+that the source target is absent.
 
 If the alias cannot be represented under these rules, the resolver MUST
 fail the result that requires the projected alias under
@@ -1118,10 +1145,10 @@ view supplies a different `item` at the same outward path. The composed
 view cannot point `copy` at the local `item`. An explicit, authorized
 mapping can expose A's `item` at another visible path of the same Core
 Resource model type. The projected alias then refers to that path.
-If A has no `item`, a direct metadata read of A's `copy` instead retains its
-dangling reference. The composed result that needs to represent `copy`
-fails with `unsupported_operation` if the local `item` occupies the
-outward target path.
+If A does not contain `item`, a direct metadata read of A's `copy` retains
+the dangling reference. The resolver reports `unsupported_operation` for
+a composed result requiring `copy` if the local `item` occupies the outward
+target path.
 
 A domain can define a shared logical-identity policy without altering XID
 scope.
@@ -1198,19 +1225,23 @@ The operation table and Core constrain typed paths and semantics.
 The `label` names an exact key in the Core
 [`labels` map](../../core/spec.md#labels-attribute). `value` is a literal
 string, including an empty string; an absent key does not match it.
-Comparison MUST follow Core's [string filtering](../../core/spec.md#filter-flag)
-rules for the selected value. This specification adds neither mandatory
-language keys nor NFC normalization.
+The resolver MUST compare decoded literal values under
+[Core's string equality rule](../../core/spec.md#filter-flag) at
+[this draft's revision](#notations-and-terminology). It compares the whole
+strings after Unicode 17.0.0 Default Case Folding, without normalization or
+locale-specific rules. It does not fold label keys or require language keys.
 
-A resolver using a transport filter MUST escape its literal value and
-attribute path under that binding. `*`, `\`, `.`, or an operator in a selector
-MUST NOT accidentally become a wildcard or another expression. Implementations
-MAY instead enumerate and compare locally. An optimization MUST NOT change
-the matching or ambiguity outcome.
+A binding's cited Core edition governs its native filter. The resolver MAY
+enumerate and compare locally. It MAY use a native filter to narrow
+candidates only if doing so preserves the Federation result, including
+visibility, case-sibling checks and ambiguity. Otherwise it MUST enumerate
+and compare locally. A resolver using a native filter MUST escape the
+literal value and attribute path under that binding. It MUST NOT interpret
+`*`, `\`, `.`, or an operator in the selector as filter syntax.
 
-With no matches, the outcome is `not_found`. If complete evaluation of the
-visible collection yields exactly one match, the result is that member.
-Multiple matches produce `ambiguous`.
+After evaluating the visible collection, the resolver reports `not_found`
+for zero matches, returns the member for one match, and reports `ambiguous`
+for multiple matches.
 A resolver MUST inspect all necessary continuation pages before reporting
 no match or a unique match. It MAY report ambiguity without reading
 further pages only after establishing two distinct, unshadowed visible
@@ -1260,9 +1291,15 @@ that retrieves an alias's target document under Core. The resolver MUST
 report `unsupported_operation` if the binding does not support the
 requested view. If the binding supports document view and the request in
 that view addresses an alias's Versions collection or one of the alias's
-Versions, the resolver MUST retain Core's
-[`cannot_doc_xref` failure](../../core/spec.md#cannot_doc_xref).
-The resolver MUST NOT substitute a different representation.
+Versions, the Core server reports
+[`cannot_doc_xref`](../../core/spec.md#cannot_doc_xref). The resolver MUST
+retain that Core diagnostic and MUST NOT substitute another representation.
+Under the [directory mapping][mapping-reads], [OCI][oci-reads]
+and [OPC UA](../bindings/opcua.md#82-core-document-view-export), the
+resolver reports `unsupported_operation` for that failure.
+
+[mapping-reads]: ../bindings/mapping.md#reads-and-core-document-view
+[oci-reads]: ../bindings/oci.md#55-core-document-view-results-and-local-references
 
 A binding offering API-view results MUST define Core-conforming `self` and
 navigation URLs that clients can retrieve. An implementation-defined URI
@@ -1304,21 +1341,26 @@ completeness class determines how it handles external content:
   document content in its selected scope and the model material needed to
   interpret that content.
 
-Missing data referenced by an internal containment edge makes the package
-invalid in either class.
+In either class the resolver reports `invalid_package` for a confirmed
+missing internal reference target. If access fails, the resolver reports
+the binding's specific failure without inferring absence.
 Explicit external document locators permitted by the linked class are not
 internal containment links.
 
 Offline completeness does not mean copying all cataloged Registries or
-discovering arbitrary links inside every domain document. External reference
-bases and known content integrity descriptors MUST survive packaging.
-Materializing external content requires preserving its actual bytes.
+discovering arbitrary links inside every domain document. The producer
+MUST preserve external reference bases and known content integrity
+descriptors under the
+[directory mapping](../bindings/mapping.md#documents) or
+[OCI document rules](../bindings/oci.md#53-version-documents-and-placeholders).
+An omitted integrity descriptor does not indicate a zero-byte document.
+When materializing external content the producer preserves its actual bytes.
 
 An immutable revision MUST remain pinned throughout an operation. A moving
-tag, branch, or mutable directory name is not a revision pin. If a live HTTP
-or UA endpoint has no snapshot guarantee, the resolver MUST report it as
-live rather than an atomic snapshot. Revision identifiers MUST NOT be
-substituted for Resource Version IDs.
+tag, branch, or mutable directory name is not a revision pin. If an HTTP
+or UA endpoint does not guarantee a snapshot, the resolver MUST report
+live access. Revision identifiers MUST NOT be substituted for Resource
+Version IDs.
 
 This report is part of the origin and revision context returned under
 [Read Operations](#read-operations), not the resolution-owner capability.
@@ -1331,17 +1373,20 @@ Equivalent publications can therefore have different digests. New snapshots
 MAY reuse unchanged content and subtrees, but MUST be readable without
 replaying older snapshots.
 
-The [publication extension](../publication/spec.md) adds named channels over
-these snapshots. A resolver selects a moving channel once per operation and
-retains the selected immutable context across collection pages, entity
+The [publication extension](../publication/spec.md#opening-a-channel) adds
+named channels over these snapshots. A resolver opens a channel once per
+operation, using the channel Resource XID in its owning Registry. The
+resolver retains the selected immutable context across collection pages, entity
 reads and document retrieval. Missing data in that context MUST NOT trigger
 a refresh or lookup against another channel head. Opening the channel
 again is a separately identified operation.
 
-Publication descriptors select exact xRegistry Version documents through
-an explicit binding access context and verify their digest and size.
+The reader uses a [byte descriptor](../publication/spec.md#byte-descriptors)
+to retrieve an exact Version document in the specified binding context.
+It verifies the document's byte length and SHA-256 digest under
+[Manifest and Integrity](../publication/spec.md#manifest-and-integrity).
 Captured Registry JSON and manifests are Version documents too. Native UA
-reads use that binding's FileType operations; HTTP GET is not a general
+reads use that binding's `FileType` operations; HTTP `GET` is not a general
 publication prerequisite. The Registry chooses its physical backing storage.
 A binding's ordinary live reads do not supply publication immutability.
 
@@ -1360,9 +1405,9 @@ to the same unchanged manifest, captured model and metadata, and exact
 Version-to-byte associations. Equal Registry IDs, endpoint names, XIDs or an
 unchecked assertion do not establish that mapping. See
 [Binding Equivalence](../publication/spec.md#binding-equivalence).
-Bindings without such a mapping report their own pins, not an invented
-publication ID. Channel writes, promotion, and retention are publication
-operations, outside Federation resolution and downstream deployment.
+Without such a mapping the resolver reports the binding's own pin.
+Channel writes, promotion, and retention are publication operations,
+outside Federation resolution and downstream deployment.
 
 The first three rows compare live reads and snapshot completeness.
 The last row describes the additional checks a domain profile applies
@@ -1406,12 +1451,20 @@ Each deployment profile maps the same operations to its transport:
 | Profile | Binding |
 | --- | --- |
 | `https-deploy/1` | [HTTPS](../bindings/http-federation.md#downstream-deployment) |
-| `opcua-deploy/1` | [OPC UA](../bindings/opcua.md#107-downstream-deployment) |
+| `opcua-deploy/1` | [Proposed OPC UA Method mapping](../bindings/opcua.md#107-downstream-deployment) |
 | `xreg-deploy/1` | [MQTT](../bindings/mqtt.md#downstream-deployment) |
 
 A deployment sender or receiver MUST identify each profile it implements.
 For each profile it implements, a deployment sender or receiver MUST follow
 the profile's security, operation, and recovery rules that apply to its role.
+For implementations claiming `opcua-deploy/1`, this specification adopts
+the proposed encoding in
+[OPC UA Section 10.7](../bindings/opcua.md#107-downstream-deployment)
+for that OPTIONAL profile only. The
+[informative OPC UA binding](../bindings/opcua.md#1-scope)
+summarizes the unpublished OPC 30460-1 RC2 companion draft. The deployment
+Methods are not part of RC2.
+
 Read support, ordinary Core writes, and Publication writes do not establish
 deployment support. Deployment support does not imply support for all read
 bindings.
@@ -1459,8 +1512,9 @@ The OPTIONAL `federationdeployment` extension of Core's enabled
 capabilities is an object containing a REQUIRED `profiles` array of
 one or more distinct deployment profile identifiers. This specification
 defines `https-deploy/1`, `opcua-deploy/1`, and `xreg-deploy/1`. It does not add
-fields to `federation.resolution`, the Core `flags` array, or catalog
-advertisements. For example:
+fields to the `federation` object, the Core `flags` array, or catalog
+advertisements. For example, this receiver offers HTTPS deployment without
+changing the default consumer-side resolution:
 
 ```json
 {
@@ -1495,18 +1549,25 @@ A sender uses `limits` to confirm the configured profile and bounds,
 then `inspectTarget` to check the destination. It uses `begin` to open a
 stage, `append` to transfer any document bytes, and `commit` to write the
 Version. `inspectStage` reports progress without returning document bytes.
-`abort` ends a live stage and prevents any later commit of that stage.
+The receiver ends a matching live stage on `abort`, preventing any later
+commit of that stage.
 
-For a document-bearing Version, the descriptor MUST specify the size in
-bytes, the SHA-256 digest of those exact bytes, and the media type or
-`null` when it is absent. A zero-byte document has size zero and the
-digest of the empty byte sequence. For a `hasdocument: false` type, the
-descriptor MUST be `null`. Neither case requires an `append`. An omitted
-descriptor is invalid. The descriptor MUST agree with the effective
-`hasdocument` setting at `begin` and at `commit`. The receiver MUST NOT
-substitute external locators, fetch a location supplied by the sender, or
-normalize the document bytes. On a document-bearing Version, the descriptor
-sets `contenttype`; `null` expresses its absence, subject to model validation.
+The sender supplies `descriptor` in the `begin` request. For a
+document-bearing Version, the descriptor MUST specify the size in bytes,
+the SHA-256 digest of those exact bytes, and the media type or `null` if
+the document does not have a media type. A zero-byte document has size
+zero and the digest of the empty byte sequence. For a `hasdocument: false`
+type, the descriptor MUST be `null`. Neither case requires an `append`.
+
+The receiver reports `invalid_request` if the `begin` request omits
+`descriptor`. If a well-formed descriptor conflicts with the effective
+[`hasdocument`](../../core/model.md#groupsstringresourcesstringhasdocument)
+setting, the receiver MUST report `validation_error`. The receiver checks
+the descriptor at `begin` and again at `commit` after the
+[precondition check](#conditional-commit). It MUST NOT substitute external
+locators, fetch a location supplied by the sender, or normalize the bytes.
+For a document-bearing Version, `descriptor.contenttype` sets the Version's
+`contenttype`; `null` expresses its absence, subject to model validation.
 
 The receiver MUST bind stages and tokens to the selected Registry, binding
 context, principal, and grant generation. It MUST bind a stage to the exact
@@ -1525,29 +1586,32 @@ Before allocating a new stage, the receiver MUST check the destination
 Group, write eligibility, and whether the requested write would evict a
 live Version under known Core or store limits. If the write would cause
 such an eviction, the receiver MUST reject `begin` with `validation_error`
-without allocating a stage. Exceeding a staging size or quota bound is a separate
-`limit_exceeded` condition. See [Deployment Errors](#deployment-errors).
+without allocating a stage. The receiver reports `limit_exceeded` if the
+upload exceeds a staging size or quota bound. See
+[Deployment Errors](#deployment-errors).
 
 The receiver MUST allow at most one live stage per grant, target, and
-binding. For the same mode and descriptor, `begin` returns an existing
-live stage without extending its lifetime. A different mode or descriptor
-for that stage produces `conflict`. A sender that loses a `begin` reply
+binding. On `begin` with the same mode and descriptor, the receiver returns
+the live stage without extending its lifetime. It reports `conflict` for a
+different mode or descriptor. A sender that loses a `begin` reply
 can inspect the stage by target and compare the mode and descriptor.
 
-The receiver MUST serialize appends on a stage. After validating the
-request and establishing an authorized live stage, it MUST check the
-following conditions in order:
+The receiver MUST serialize `append` operations on a stage. After validating
+the request and establishing an authorized live stage, the receiver MUST
+check these conditions in order and report the first applicable error:
 
-1. If the supplied offset differs from the current `nextOffset`, initially
-   zero, return `offset_mismatch` with the current `nextOffset`.
-2. If the stage's descriptor is `null`, return `unsupported_operation`.
-   A metadata-only stage does not accept document bytes.
+1. If the request's `offset` differs from the stage's current `nextOffset`
+   (initially zero), the receiver reports `offset_mismatch` with that
+   `nextOffset`.
+2. If the stage's `descriptor` is `null`, the receiver reports
+   `unsupported_operation`. A metadata-only stage cannot accept bytes.
 3. If the chunk would exceed the declared document size, including a size
-   of zero, or exceeds the configured chunk limit, return `limit_exceeded`.
+   of zero, or exceeds the chunk limit, the receiver reports `limit_exceeded`.
 
-None of these failures accepts bytes or advances `nextOffset`. The sender
-can inspect the stage after a lost reply. Offsets report progress, not the
-identity of accepted bytes. The receiver MUST verify the total length and
+On any of these failures, the receiver does not accept bytes or advance
+the stage's `nextOffset`. The sender can inspect the stage after a lost
+reply. Offsets report progress, not the identity of accepted bytes.
+The receiver MUST verify the total length and
 exact digest before publishing. Verification MUST NOT require buffering
 the entire document in memory.
 
@@ -1568,16 +1632,17 @@ case-sensitive.
 | Type | Definition |
 | --- | --- |
 | Target | An exact Core Version XID in the configured destination Registry. The receiver MUST validate and resolve it using Core and the effective model. |
-| Byte count | An unsigned 64-bit integer. In JSON, encode it as a decimal string with no leading zero except `"0"`, no sign, and no exponent. |
+| Byte count | An unsigned 64-bit integer. Its JSON representation is a decimal string with no leading zero except `"0"`, no sign, and no exponent. |
 | Stage ID and token | Nonempty, opaque, case-sensitive strings of ASCII letters, digits, `-`, and `_`. A stage ID has at most 128 characters and a token at most 512. The sender MUST NOT parse or rewrite either one. |
 | State marker | An opaque, case-sensitive string with the same syntax as a token, with the comparison behavior specified by [Conditional Commit](#conditional-commit). |
 | Time | An [RFC3339](https://www.rfc-editor.org/rfc/rfc3339) timestamp with `Z` for UTC. |
 | Descriptor | `null` for a metadata-only Version, or an object containing exactly `size` (a byte count), `digest` (`sha256:` followed by 64 lowercase hexadecimal digits), and `contenttype` (an [HTTP media type](https://www.rfc-editor.org/rfc/rfc9110#name-media-type) string or `null`). |
 | Mode | `create` or `replace`. |
 
-Fields in the following table are REQUIRED unless marked OPTIONAL. An
-absent `fields` input has the same meaning as an empty array. When supplied,
-`fields` MUST be an array of distinct nonempty Version field names.
+Fields in the following request table are REQUIRED unless marked OPTIONAL.
+In an `inspectTarget` request, `fields` MUST be an array of distinct
+nonempty Version field names if supplied. An omitted `fields` and an empty
+array both request no fields.
 
 | Operation | Argument object |
 | --- | --- |
@@ -1585,7 +1650,7 @@ absent `fields` input has the same meaning as an empty array. When supplied,
 | `inspectTarget` | `target`, OPTIONAL `fields`. |
 | `begin` | `target`, `mode`, and `descriptor`. |
 | `inspectStage` | `target` and OPTIONAL `stage`. |
-| `append` | `stage`, `offset`, and `data` (nonempty bytes). |
+| `append` | `stage`, `offset` (a byte count), and `data` (nonempty bytes). |
 | `commit` | `stage`, `token`, and `metadata` (a JSON object, empty if no fields are supplied). |
 | `abort` | `target` and `stage`. |
 
@@ -1598,32 +1663,23 @@ The following records are successful results:
   4294967295). `maxStages` and `maxStageBytes` bound the active stage count
   and aggregate staged bytes for the grant. `maxChunkBytes` MUST be
   positive and at most `maxDocumentBytes` when the latter is positive.
-  `maxControlBytes` MUST be positive. It bounds encoded control bytes as
-  specified by the binding, separately from the `maxChunkBytes` bound on
-  document bytes in one `append`. For example,
-  [MQTT](../bindings/mqtt.md#downstream-deployment) applies the control
-  bound to both requests and replies, including `limits` and errors.
+  `maxControlBytes` MUST be positive. The receiver applies the
+  [control limit](#deployment-control-limits) separately to each request
+  and reply. `maxChunkBytes` bounds document bytes in one `append`.
   The receiver measures `stageLifetimeSeconds` from stage allocation
   and `maxPreconditionAgeSeconds` from token issuance. These limits apply
   to authorization for the selected entry point. Lower transport limits
   still apply.
 - `inspectTarget`: `target`, `state` (`resource_absent`, `version_absent`,
   or `version_present`), `mode` (or `null` if neither mode is allowed),
-  and `readableFields` and `writableFields` (distinct names from the
-  requested fields that the current grant and model permit the sender
-  to read and to write, respectively). If `mode` is not `null`, the result
-  MUST also include `token`, `expires` (a time), and `stateMarker`.
-  Otherwise it MUST NOT include them. For `version_present`, `fields`
-  MUST contain the readable subset of the requested fields. Each member
-  of `fields` is `{"present": false}` if that field is absent, or contains
-  `present: true` and `value` if present. An omitted field is not readable.
-  Its omission does not show that the field is absent. The
-  `version_present` result MUST include `descriptor` unless the receiver
-  cannot supply a current document fingerprint for that known Version;
-  in that case the receiver MUST omit `descriptor` and include
-  `comparisonUnavailable: true`.
-  `fields`, `descriptor`, and `comparisonUnavailable` MUST NOT appear
-  for an absent Version.
+  `readableFields` and `writableFields`. The receiver returns two arrays
+  of distinct requested names: `readableFields` lists those the current
+  grant and model permit the sender to read, and `writableFields` lists
+  those they permit the sender to write.
+  If `mode` is not `null`, the result MUST also include `token`, `expires`
+  (a time), and `stateMarker`. Otherwise it MUST NOT include them.
+  [Inspection Result](#inspection-result) defines which fields the
+  receiver returns for each `state`.
 - `begin` and `inspectStage`: `stage`, `target`, `mode`, `descriptor`,
   `nextOffset` (a byte count), `maxChunkBytes` (a byte count), and
   `expires` (a time).
@@ -1637,6 +1693,53 @@ The following records are successful results:
   stage. `false` means it found no live stage in that exact context. The
   receiver MUST NOT change or disclose a nonmatching stage. Both values
   confirm that no stage matching that context can commit after this response.
+
+#### Deployment Control Limits
+
+The receiver MUST enforce `maxControlBytes` independently in each direction,
+including for `limits` and error replies. The following table identifies
+the bytes counted by each profile:
+
+| Profile | Request | Reply |
+| --- | --- | --- |
+| [HTTPS](../bindings/http-federation.md#downstream-deployment) | UTF-8 JSON body, excluding HTTP framing and raw `append` bytes. | UTF-8 JSON body, excluding HTTP framing. |
+| [OPC UA](../bindings/opcua.md#107-downstream-deployment) | Sum of the OPC UA Binary encoded input argument values except `Append.Chunk`, excluding Call and Service framing. | Sum of the OPC UA Binary encoded `StatusCode` and `Result` argument values, excluding Call and Service framing. |
+| [MQTT](../bindings/mqtt.md#downstream-deployment) | Complete UTF-8 JSON payload, including Base64 `data`, excluding MQTT headers and properties. | Complete UTF-8 JSON payload, excluding MQTT headers and properties. |
+
+The receiver MUST NOT send an oversized result. If it cannot send a
+conforming error, the binding's failure rules apply. A sender that
+dispatched `commit` without receiving a usable result follows
+[Recovery and Synchronization](#recovery-and-synchronization).
+
+#### Inspection Result
+
+For `version_present`, the receiver MUST return `fields` as an object
+with exactly the names in `readableFields` as keys. For each requested
+readable field, the receiver determines presence in the inspected Version
+under [Core's attribute rules](../../core/spec.md#attributes). If the field
+has neither a value nor a default, omission and `null` are equivalent.
+The receiver returns `{"present": false}` for an absent field. For a
+present field it returns an object containing `present: true` and the
+field's `value`. Omission of a requested name from `fields` indicates
+that the sender cannot read that field, not that the Version lacks it.
+
+For example, suppose the sender requests `["name", "description"]` for
+an existing Version. If only `name` is readable and it has neither a value
+nor a default, `readableFields` is `["name"]` and `fields` is
+`{"name": {"present": false}}`. The sender cannot infer whether the
+Version has a `description`.
+
+For `version_present`, the receiver MUST also return exactly one of:
+
+- `descriptor` if the receiver can supply the current document fingerprint
+  or the Version is metadata-only. For a metadata-only Version, the
+  descriptor is `null`.
+- `comparisonUnavailable: true` if the receiver cannot supply a current
+  document fingerprint for a known document-bearing Version.
+
+For `resource_absent` or `version_absent`, the receiver MUST omit `fields`,
+`descriptor`, and `comparisonUnavailable`. Failure to establish the target
+state is an [inspection error](#conditional-commit), not an absence state.
 
 ### Conditional Commit
 
@@ -1656,11 +1759,11 @@ If it issues a token, the receiver MUST meet these requirements:
    The receiver sets `expires` no later than `maxPreconditionAgeSeconds` after
    it issues the token. The token expires at that time on the receiver's clock.
 2. The receiver detects changes to that state even after deletion and
-   recreation of the target or owning entity at the same XID. A create token MUST detect
-   an intervening creation and deletion of that target. For example, a
-   generation on the destination Resource collection can protect absence
-   of a Resource, and a Resource's incarnation and Meta epoch can protect
-   absence of one of its Versions.
+   recreation of the target or owning entity at the same XID. For a create
+   token, the receiver MUST detect an intervening creation and deletion of
+   that target. For example, a generation on the destination Resource
+   collection can protect absence of a Resource, and a Resource's
+   incarnation and Meta epoch can protect absence of one of its Versions.
 3. The receiver uses a comparison value for changes to the Group identity,
    effective model, ownership, and applicable Version or Resource state. An
    implementation recovering from a restore MUST prevent earlier staged
@@ -1673,28 +1776,39 @@ sender uses the marker for comparing observations, not for granting or
 committing a write. Neither inspection nor a token reserves the target.
 
 `commit` is the only deployment operation that mutates live Core state.
-The receiver MUST establish that the exact stage is live before comparing
-the token. It MUST check the token, grant, protection, ownership, and
-applicable model at the same atomic point as the Core mutation. A create
-MUST find the exact target absent. A replace MUST find the exact managed
-Version unchanged. The receiver MUST NOT substitute a new token or switch
-the write mode. If comparison fails for a correctly bound token that has
-expired or whose state changed, it MUST return `stale_precondition` without
-changing Core state. It MUST NOT discard the stage solely for that error.
-Expired, aborted, consumed, and revoked stages MUST NOT commit.
+The receiver MUST check authorization and establish that the exact stage
+is live before comparing the token. It MUST check the token, grant,
+protection, ownership, and applicable model at the same atomic point as
+the Core mutation. Expired, aborted, consumed, and revoked stages
+MUST NOT commit.
+
+For a correctly bound token, the receiver MUST return `stale_precondition`
+without changing Core state if the token expired or the guarded state changed.
+This check precedes validation of the staged descriptor and metadata
+against a changed model. The receiver MUST NOT discard the stage solely
+for that error. It MUST NOT substitute a new token or switch the write
+mode. For `create`, the receiver MUST find the exact target absent. For
+`replace`, it MUST find the exact managed Version unchanged.
 
 The receiver MUST apply [Core Resource and Version write rules](../../core/spec.md#creating-or-updating-resources-and-versions)
-and the destination model. It MUST use
-the supplied exact Version ID, or reject creation if the target model
-does not permit client-assigned IDs. It MUST NOT commit if the complete
+and the destination model. It MUST use the supplied exact Version ID.
+If the model disallows client-assigned IDs under
+[`setversionid`](../../core/model.md#groupsstringresourcesstringsetversionid),
+the receiver MUST reject creation with `validation_error` and retain
+the [Core diagnostic](../../core/spec.md#versionid_not_allowed) under
+[Deployment Errors](#deployment-errors). It MUST NOT commit if the complete
 Core transition would evict a Version, affect protected content, or
 require an unauthorized change. These metadata rules apply:
 
-- The receiver MUST accept only expressly allowed writable Version fields.
-  It MUST reject navigation, identity, generated state, alias, external retrieval, and
-  publication controls. It MUST NOT accept the document or its media type
-  a second time in the metadata object. A Version using an external
-  document or proxy URL is not replaceable through deployment.
+- The receiver MUST accept only expressly allowed writable Version fields
+  in `commit`'s `metadata` object. It MUST reject navigation, identity,
+  generated state, alias, external retrieval, and publication controls.
+  It MUST NOT accept the document or its media type a second time in
+  `metadata`. A Version using an external document or proxy URL is not
+  replaceable through deployment. For a metadata-only type, a
+  [model-admitted `<RESOURCE>url`](#remote-references-and-composition)
+  is subject to the ordinary writable-field checks, not the exclusion
+  for external retrieval.
 - The receiver MUST preserve omitted metadata fields on replace. On
   create, it MUST apply the destination model's field requirements and defaults.
 - The receiver MUST apply Core's
@@ -1728,17 +1842,17 @@ target, then inspect that exact target. A result for a different context
 does not establish that the original stage cannot still commit. The
 receiver MUST serialize `abort` with commit. Both `removed: true` and
 `removed: false` guarantee that the matching stage cannot commit in that
-context in the future. Only `true` establishes that the receiver removed
-the matching live stage and that the stage never committed. A later
-`false` does not recover a lost `true` result and does not distinguish
-consumption from expiration or other removal.
+context in the future. Only `removed: true` establishes that the receiver
+removed the matching live stage and that the stage never committed. A later
+`removed: false` does not recover a lost `removed: true` and does not
+distinguish consumption from expiration or other removal.
 
 When a `commit` has definitively failed with `integrity_error` or
 `validation_error`, the receiver MAY retain or end the stage according to
-its staging policy. Before reusing it, the sender MUST obtain an authorized
-`inspectStage` result in the original commit's Registry, binding context,
-principal, and grant generation, for the exact target and stage ID. The
-result MUST confirm that the stage is still live. The sender MUST correct
+its staging policy. Before reusing the stage, the sender MUST obtain an
+authorized `inspectStage` result for the exact target and stage ID in the
+original commit's Registry, binding context, principal, and grant generation.
+The result MUST confirm that the stage is still live. The sender MUST correct
 the failure and satisfy the current policy and token checks before another
 commit. Inspection does not replace the exact-context `abort` and target
 inspection when the commit outcome is indeterminate.
@@ -1746,21 +1860,21 @@ inspection when the commit outcome is indeterminate.
 <a id="deployment-state-comparison"></a>
 
 The sender compares document presence, byte length, digest, media type,
-and the selected metadata fields. For metadata, the sender compares the
-same field names and checks presence before comparing values. An absent
-field differs from a field whose value is `null`. The sender cannot infer
-absence from an unreadable field or substitute a model default for an absent
-field. Generated and unselected fields are not part of the comparison.
+and the same selected metadata fields. It compares the
+[reported presence indicators](#inspection-result) before comparing
+values. The sender cannot infer absence from an unreadable field or
+substitute a model default for an absent field. Generated and unselected
+fields are not part of the comparison.
+
 For present fields, the sender compares decoded values under the destination
-model without coercing types. Strings compare exactly, and numbers compare
-by numeric value. Object member order does not affect equality, but array
-order does.
+model without coercing types. A nested `null` that the model permits as
+part of a value differs from an omitted member of that value. Strings
+compare exactly, and numbers compare by numeric value. Object member order
+does not affect equality, but array order does.
 Matching state does not identify the writer.
 
 The receiver MUST associate any reported document fingerprint with the
-same Version state as the inspection. If it cannot supply a current
-fingerprint for that Version, it MUST report `comparisonUnavailable: true`
-rather than return a stale descriptor.
+same Version state as the [inspection result](#inspection-result).
 
 A one-off deployment uses the same commit and recovery rules. Its sender
 need not implement upload resumption or the synchronization workflow below.
@@ -1770,16 +1884,17 @@ on explicit invocation. A local scheduler or Core event consumer can
 invoke it; neither events nor transport acknowledgments grant permission
 or establish convergence. The receiver does not reconcile multiple
 sources or downstream edits. The sender MUST reject multiple mappings to
-one target, including collisions under Core ID uniqueness. If the grant
-or model does not permit the sender both to read and to write every
-selected metadata field, the sender MUST report the item as blocked
-without uploading or reporting convergence.
+one target, including collisions under Core ID uniqueness. Before applying
+the comparison policy below, the sender checks whether the current grant
+and model permit both reading and writing every selected metadata field.
+If either disallows one of those operations, the sender MUST report the
+item as blocked without uploading or reporting convergence.
 
 For the synchronization workflow, the sender MUST call `inspectTarget`
 again after each stage is ready for commit and before requesting commit.
-This applies even when no `append` was needed, such as for a `null`
-descriptor or a zero-byte document. The sender MUST reapply its policy
-using the new inspection and a current token.
+This applies even when the sender did not need to call `append`, such as
+for a `null` descriptor or a zero-byte document. The sender MUST reapply
+its policy using the new inspection and a current token.
 
 The sender initializes a job for one configured destination. It records
 attempts before dispatch and retains mapping history locally. It MUST treat
@@ -1798,20 +1913,22 @@ the inspected state at commit. The default policy is:
 | --- | --- |
 | Target is absent and trusted history identifies a new mapping. | The sender creates conditionally if authorized. |
 | Authorized inspection confirms the managed target matches the desired state, with or without a comparable baseline. | The sender reports convergence without a write. This inspection can establish a baseline. |
-| The receiver reports `unavailable` for `inspectTarget`, or a successful inspection cannot establish a comparison with the managed Version. | The sender reports the item for review. It does not write or report convergence based on that inspection. |
+| For an otherwise authorized item, the receiver reports `unavailable` for `inspectTarget`, or the sender cannot compare the managed Version after a successful inspection. | The sender reports the item for review. It does not write or report convergence based on that inspection. |
 | Managed target differs from the desired state but matches its last verified baseline for the same mapping and selected fields. | The sender replaces conditionally if authorized. |
 | Managed target differs from the desired state and either differs from its last verified baseline for the same mapping and selected fields or lacks a comparable baseline. | The sender reports the item for review rather than replacing it. |
 | Target is absent and history is uncertain or identifies an earlier deployment. | The sender reports the item for review rather than recreating it. |
-| Authorization, ownership, or protection rejects the write. | The sender reports the item as blocked. |
+| The receiver denies the write under authorization, ownership, or protection rules. | The sender reports the item as blocked. |
 
 The sender MAY retry an indeterminate first create with a fresh token
 if `abort` returned `removed: true` and inspection still shows absence.
-If `abort` returned `false` and the target is absent, it MUST report the
-item for review; the Version might have been created and then deleted.
+If `abort` returned `removed: false` and the target is absent, the sender
+MUST report the item for review; the Version might have been created and
+then deleted.
 A baseline MUST come from authorized inspection confirming convergence.
 Approval for an exceptional write MAY survive token expiry only if the
-observed-state marker, target, write mode, and prepared document
-descriptor and metadata still match. The sender MUST inspect again and
+`inspectTarget` result's `stateMarker`, target, and write mode still
+match and the sender's prepared document descriptor and metadata are
+unchanged. The sender MUST inspect again and
 obtain a current token before that commit. Sender-side review does not
 override a receiver denial.
 
@@ -1843,23 +1960,23 @@ destination.
 
 An operation error includes `code`, one of the values below, and MAY
 include `message` and `coreError`, both strings. `coreError` is the
-underlying Core error name, when safe to disclose. An `offset_mismatch`
-error MUST also include `nextOffset`. The error MUST NOT
-include that member for an unauthorized caller.
+underlying Core error name, when safe to disclose. For `offset_mismatch`,
+the receiver MUST include the stage's current `nextOffset` (a byte count)
+in the error. It MUST NOT disclose `nextOffset` to an unauthorized caller.
 
 | Code | Condition |
 | --- | --- |
-| `invalid_request` | An operation, field, target, token, or offset has invalid syntax or does not bind to its declared request context. |
+| `invalid_request` | A REQUIRED input such as `begin`'s `descriptor` is missing, or an operation, field, target, token, or offset has invalid syntax or does not bind to the declared request context. |
 | `policy_denied` | Authentication, authorization, ownership, or target protection denies the operation. |
 | `not_found` | The provisioned destination Group is absent. |
 | `unavailable` | For an otherwise valid and authorized `inspectTarget`, the receiver cannot establish the target state and no more specific deployment error applies. |
 | `stage_unavailable` | The matching stage is not live. An authorized `abort` does not use this error. |
-| `stale_precondition` | A correctly bound token for the live stage expired or the expected state changed. |
+| `stale_precondition` | A correctly bound token for the live stage expired or the guarded state changed, including the effective model. See [Conditional Commit](#conditional-commit) for validation order. |
 | `conflict` | The requested mode cannot use the current target, or a different stage is active. For a correctly bound token on a live stage whose guarded state changed, see [`stale_precondition` under Conditional Commit](#conditional-commit). |
-| `offset_mismatch` | The byte offset is not the next accepted byte offset. |
+| `offset_mismatch` | The `append` request's `offset` differs from the authorized live stage's `nextOffset`. |
 | `unsupported_operation` | The receiver or target does not support the requested operation, or `append` addresses a metadata-only stage. |
 | `integrity_error` | The staged bytes do not match the declared length or digest. |
-| `validation_error` | The proposed change does not satisfy Core or the model, or would cause eviction. |
+| `validation_error` | The proposed change does not satisfy Core or the model, including a descriptor inconsistent with `hasdocument`, or would cause eviction. |
 | `limit_exceeded` | The request exceeds a size or quota bound, including an `append` exceeding the declared document size or chunk limit. |
 
 A well-formed stage ID with no live match in an otherwise valid and
@@ -1882,20 +1999,20 @@ or mandates for new HTTP status codes:
 
 | Outcome | Meaning |
 | --- | --- |
-| `unsupported_binding` | No selected supported access method. |
+| `unsupported_binding` | No supported access method matches the caller's choice, or none is supported when the caller makes no choice. Explicit denial takes precedence under [advertisement selection](../models/registry/spec.md#62-advertisement-selection). |
 | `unsupported_version` | Unsupported Core, binding, or package format version. |
-| `unsupported_operation` | Unsupported view, parameter, or read operation, including a valid source result that cannot be projected under the consumer-visible model and composition policy. |
+| `unsupported_operation` | Unsupported view, parameter, or read operation, including a valid source result that cannot be projected under the consumer-visible model and composition policy. See [Representations](#representations) for binding-specific mappings of `cannot_doc_xref`. |
 | `not_found` | No selected entity, Version, root, or label match. |
 | `ambiguous` | More than one eligible result without disambiguation, or visible case-equivalent siblings collide under the [composition rules](#local-resources-and-ordered-sources). |
-| `policy_denied` | Access, credential, trust, or traversal policy rejected the operation. |
+| `policy_denied` | Access, credential, trust, or traversal policy denied the operation. During selection, policy denies the explicitly selected advertisement or all otherwise supported matching candidates. |
 | `integrity_error` | Size, digest, or authenticated peer identity check failed. This also covers [conflicting expectations](#read-operations) and a [missing or different valid root identity](#registry-identity) when an identity is expected. The Registry domain specifies this result for [known conflicting advertisements](../models/registry/spec.md#63-consistency-and-failure). |
-| `invalid_package` | Malformed advertisement, metadata (including a malformed `registryuri` during the Registry identity check), or containment structure. |
+| `invalid_package` | Malformed advertisement (including embedded endpoint credentials), structural catalog conflict under [advertisement selection](../models/registry/spec.md#62-advertisement-selection), malformed metadata (including a malformed `registryuri` during the Registry identity check), or invalid containment structure. |
 | `inconsistent_snapshot` | Data cannot be read as the selected state. |
 | `limit_exceeded` | A resource or traversal bound prevents completion. |
 | `unavailable` | The transport or backing object did not supply the requested data, as specified by the binding. |
 
 When an underlying Core error or transport diagnostic is available, the
-resolver error MUST retain it without exposing credentials. A resolver
+resolver MUST retain it without exposing credentials. A resolver
 MUST NOT return an incomplete retrieval as a successful empty collection.
 The resolver applies Core's
 [dangling-alias exception](../../core/spec.md#cross-referencing-resources).

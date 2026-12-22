@@ -1,9 +1,9 @@
 # WoT Registry Resolution Vectors
 
 <!-- words: allowprerelease contentdigest minversion prereleases py pytest submodel typelinks versionorigin workingdrafts wotid -->
-<!-- words: floorterm standalone subthing targetkind -->
+<!-- words: floorterm standalone subthing targetkind uav -->
 
-The checker runs the reference implementation on 33 representative version
+The checker runs the reference implementation on 35 representative version
 assignment and reference resolution cases from [vectors.json](vectors.json).
 The file is the canonical source for the stable case IDs and literal expected
 outcomes, so independent implementations can mirror the cases without deriving
@@ -52,7 +52,7 @@ Each case has these fields:
 | Field | Meaning |
 |---|---|
 | `description` | Explains what the case tests. |
-| `registry` | Array of Resource snapshots (at most one per `wotid`), each with a default selection and its Versions. |
+| `registry` | Array of Resource snapshots in the selected scope, each with a default selection and its Versions. |
 | `reference` | Resolution request with a `kind`, `target` (a `wotid`), and OPTIONAL `minVersion`, `floorTerm` and `local`. |
 | `document` | OPTIONAL context of the TD containing a `rel: "type"` link to a TM, with `version.model` and `typeLinks`. For a local reference, the containing revision's `versionid` and its `version.model` or `version.instance`. |
 | `publish` | Publication request with `target` and OPTIONAL `versionid`, `targetKind`, `version.model`, and `version.instance`. |
@@ -65,10 +65,11 @@ The `reference.kind` field identifies the operator:
 - `extends`, `submodel`, `ref`, and `type` identify TM or type-link operators.
 - `td-extends`, `td-subthing`, and `td-ref` identify TD-to-TD operators.
 
-`minVersion` holds the normalized explicit floor. A `floorTerm` without
+`minVersion` holds the normalized explicit SemVer floor. A `floorTerm` without
 `minVersion` fails as `invalid-floor`. The checker also rejects a floor
-term for the other target kind: it expects `tm:minVersion` for TM targets
-and `td:minVersion` for TD targets. With `minVersion` alone, it uses the one
+term for the other target kind: it accepts `tm:minVersion` for TM targets,
+`td:minVersion` for TD targets and `uav:minVersion` for either kind.
+With `minVersion` alone, it uses the one
 expected for `kind`. Omitting both supplies no explicit floor; a type
 link can still get an implicit floor from `version.model`.
 
@@ -81,6 +82,8 @@ Every entry in `registry[].versions` has `versionid`, `versionorigin`, and
 `version.instance`. A Resource MAY include
 `deprecated: { "alternative": "https://..." }`. Stored snapshots use valid
 SemVer version ids without build metadata.
+The fixtures project the Resource's `meta.defaultversionid`,
+`meta.defaultversionsticky` and `meta.deprecated` onto the Resource record.
 `defaultversionid` MAY be null for an empty Resource awaiting publication. A
 vector can set the sticky default to a Version absent from `versions` to test
 `not-found`. A conforming Core write would not create that state.
@@ -158,6 +161,7 @@ An error expectation uses `{ "error": "<name>" }`. The name is one of:
 
 For a non-local reference, a caller pin overrides normal selection as
 specified by the [resolver algorithm](../../spec.md#542-resolver-algorithm).
+The caller's named selector uses Core Version ID syntax, not SemVer syntax.
 The resolver ignores:
 
 - Floors
@@ -194,6 +198,8 @@ Without a sticky default, the highest eligible SemVer wins. Generated
 | `026-pin-overrides-floor-and-sticky` | A Version-id pin overrides the floor and sticky default. |
 | `049-pin-bypasses-type-floor-derivation` | A pin bypasses type-link ambiguity and invalid implicit floors. |
 | `067-digest-pin-duplicate-highest-version` | For matching bytes, select the highest SemVer Version. |
+| `070-core-id-not-found` | Report `not-found` for an absent Core-valid Version ID, even if it is not SemVer. |
+| `071-reserved-id-pin` | Report `invalid-pin` for the reserved Version ID `request`. |
 
 ### Type-link floors
 

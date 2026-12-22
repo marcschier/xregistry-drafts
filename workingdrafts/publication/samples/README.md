@@ -2,11 +2,11 @@
 
 <!-- words: cas jsonld py pytest readme workingdrafts -->
 <!-- words: deepcopy hashlib hexdigest pathlib publicationerror viewversion walkthrough -->
-<!-- words: opcua ua versiondocuments -->
+<!-- words: opcua ua versiondocuments documenturl -->
 
 These examples check the domain-independent
-[publication contract](../spec.md) without network I/O. The authored
-[Registry export](registry.json) and [document](intro.txt) are synthetic.
+[publication contract](../spec.md) without network I/O. The generated
+[Registry capture](registry.json) and authored [document](intro.txt) are synthetic.
 The generated manifest binds their exact bytes. `channel.json` selects that
 manifest, and `open.json` records the selected manifest and captured Registry
 descriptors. The `opcua-` examples select native UA access instead of HTTP. All
@@ -30,19 +30,22 @@ binding's document operation. HTTP and UA references select separate example
 access contexts. The same bytes do not establish that real endpoints expose
 equivalent Registries.
 
-The compact Registry input uses Core document view with a complete
-containment/default graph for this example and no external model includes.
-It is not an API response containing all server-generated metadata. The
-original document bytes are stored separately from the captured metadata.
+The builder uses Core's [source model](../../../core/sample-model.json)
+and its [expanded model](../../../core/sample-model-full.json). It names
+the collections `sets` and `documents`, retaining the singular `file`
+to avoid a collision between the external locator and Core `documenturl`.
+The captured document view includes the read-only capabilities, model,
+model source, entities and document-local navigation. The original
+document bytes are stored separately from the captured metadata.
 In the manifest, `viewVersion` identifies the Version in the captured view.
 The `content.reference` identifies the exact stored Version through which
 the reader obtains the bytes. A Registry JSON Version document is not a
 request to export changing live metadata.
 
 After changing an authored input, run the builder from the repository root.
-It regenerates the HTTP and UA manifest, channel and open-record files,
-updates `publication-package.json`, and replaces the corresponding HTTP
-JSON examples in the specification:
+It regenerates `registry.json`, the HTTP and UA manifest, channel and
+open-record files, updates `publication-package.json`, and replaces the
+corresponding HTTP JSON examples and byte counts in the specification:
 
 ```console
 python workingdrafts/publication/tools/build_samples.py
@@ -61,19 +64,23 @@ The suite checks:
   manifest's scope, completeness, and Registry descriptor
 - Document associations
 - Case-insensitive Resource collisions
-- Missing defaults and unsupported mandatory extensions
+- Missing defaults, absent declarations and unsupported mandatory extensions
+- Provenance checks for every source snapshot and separate atomic admission
 - Exact Version dispatch, preservation of the UA Registry-root selector,
   and rejection of unsupported bindings
 - Rejection of URL-only descriptors and mutable Git/OCI selectors
 - Stale head writes and forks
-- Rollback epochs and non-reused deleted channel identities
+- Rollback epochs and non-reuse of channel Resource XIDs in one Registry
 
 Negative graph cases alter the graph and recompute its digests to check
 that invalid graphs are rejected even when byte integrity checks pass.
 
 The helper accepts only this example's self-contained interpreted model and
 explicitly rejects aliases. It is not a full Core graph or domain-closure
-validator. The channel helper serializes operations in memory, so its results
+validator. `VersionDocuments` can use a caller-supplied model lookup for
+each selected Registry. The provenance tests supply an example evidence
+verifier, not a standard evidence format or a trust service. The channel
+helper serializes operations in memory for one owning Registry, so its results
 do not establish atomicity, retention or non-reuse across process restarts.
 The document map permits mutation to exercise integrity failures; it is not
 an immutable storage implementation.
@@ -131,16 +138,19 @@ second_reference["version"] = (
 second.update(digest="sha256:" + digest, size=len(raw))
 objects.put(second["reference"], raw)
 channels = Channels()
-channels.create("stable", context["scope"], first, objects.read)
-channels.move("stable", 1, second, objects.read)
-record = channels.records["stable"]
+observation = context["channel"]
+reference = observation["reference"]
+channel = reference["resource"]
+channels.create(channel, context["scope"], first, objects.read)
+channels.move(channel, 1, second, objects.read)
+record = channels.records[channel]
 reader = deepcopy(record["head"])
 try:
-    channels.move("stable", 1, first, objects.read)
+    channels.move(channel, 1, first, objects.read)
 except PublicationError as error:
     print("stale update:", error.code)
-channels.move("stable", 2, first, objects.read)
-record = channels.records["stable"]
+channels.move(channel, 2, first, objects.read)
+record = channels.records[channel]
 print("rollback epoch:", record["epoch"])
 print("reader still on second:", reader == second)
 manifest = check_snapshot(reader, objects.read)

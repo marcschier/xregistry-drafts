@@ -1,6 +1,7 @@
 """Offline examples of federation selection, not a network resolver."""
 
 from decimal import Decimal
+from functools import lru_cache
 import base64
 import binascii
 import copy
@@ -77,8 +78,11 @@ EXAMPLE_SCHEMA = {
                 "none": {"const": True},
                 "origin": {"type": "string", "format": "uri"},
                 "base": {"type": "string", "format": "uri"},
+                "size": {"type": "integer", "minimum": 0},
+                "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "maxLength": 71},
             },
             "oneOf": [{"required": [field]} for field in ("text", "base64", "url", "none")],
+            "dependentRequired": {"size": ["url", "digest"], "digest": ["url", "size"]},
         },
     },
 }
@@ -174,8 +178,12 @@ def validate_example_source(value):
                 _absolute_uri(document["url"])
                 if example["snapshot"] == "offline-complete":
                     raise FederationError("invalid_package", "Offline-complete example has external content")
-            if ("url" in document or "none" in document) and document.keys() & {"origin", "base"}:
-                raise FederationError("invalid_package", f"Only captured documents carry origin/base: {xid}")
+            if "none" in document and document.keys() & {"origin", "base"}:
+                raise FederationError("invalid_package", f"Metadata-only Version has no document: {xid}")
+            if "url" in document and "origin" in document:
+                raise FederationError("invalid_package", f"Only captured documents carry origin: {xid}")
+            if "base" in document:
+                _absolute_uri(document["base"])
         example_documents(example)
     return value["examples"]
 
@@ -201,6 +209,7 @@ def load_example(name, path=None):
 
 
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.~:@-]{0,127}\Z")
+_LOCAL_FILE_HOSTS = (None, "", "localhost")
 _PROFILE_PARAMETERS = {
     "http": set(),
     "oci": {"reference"},
@@ -253,7 +262,7 @@ def same_xid(left, right, *, collection=False):
     return xid_parts(left, collection=collection) == xid_parts(right, collection=collection)
 
 
-def _absolute_uri(value):
+def _absolute_uri(value, *, credential_error="policy_denied"):
     if (
         not isinstance(value, str)
         or not value.isascii()
@@ -269,7 +278,7 @@ def _absolute_uri(value):
     if not uri.scheme:
         raise FederationError("invalid_package", "Endpoint must be absolute")
     if uri.username is not None or uri.password is not None:
-        raise FederationError("policy_denied", "Embedded credentials prohibited")
+        raise FederationError(credential_error, "Embedded credentials prohibited")
     return uri
 
 
@@ -310,13 +319,38 @@ def _validate_common_profile_fields(profile):
     binding = profile.get("binding")
     if not isinstance(binding, str) or not binding:
         raise FederationError("invalid_package", "Missing binding")
-    uri = _absolute_uri(profile.get("endpoint"))
+    uri = _absolute_uri(profile.get("endpoint"), credential_error="invalid_package")
     priority = profile.get("priority", 0)
     if not _unsigned_integer(priority):
         raise FederationError("invalid_package", "Priority must be unsigned integer")
     parameters = profile.get("parameters", {})
     if not isinstance(parameters, dict):
         raise FederationError("invalid_package", "Parameters must be an object")
+    if binding not in _PROFILE_PARAMETERS:
+        return binding, uri
+    if "#" in profile["endpoint"] or "?" in profile["endpoint"]:
+        raise FederationError("invalid_package", "Endpoint has query or fragment")
+    if binding != "file" and not uri.hostname:
+        raise FederationError("invalid_package", "Missing endpoint host")
+    if binding == "http" and uri.scheme not in ("http", "https"):
+        raise FederationError("invalid_package", "HTTP endpoint scheme")
+    if binding == "file":
+        if uri.scheme != "file" or not uri.path.startswith("/"):
+            raise FederationError("invalid_package", "File endpoint must be absolute")
+        if uri.port is not None or uri.netloc.endswith(":"):
+            raise FederationError("invalid_package", "File authority cannot specify a port")
+    if binding == "oci":
+        if uri.scheme != "oci" or not re.fullmatch(
+            r"/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+            r"(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*",
+            uri.path,
+        ):
+            raise FederationError("invalid_package", "OCI repository locator")
+    if binding == "mqtt":
+        if uri.path or uri.port == 0 or not re.fullmatch(
+            r"(?:\[[^\]]+\]|[^:\[\]]+)(?::[0-9]+)?", uri.netloc
+        ):
+            raise FederationError("invalid_package", "MQTT endpoint must be a broker authority")
     return binding, uri
 
 
@@ -327,12 +361,6 @@ def validate_profile(profile):
     parameters = profile.get("parameters", {})
     if parameters.keys() - _PROFILE_PARAMETERS[binding]:
         raise FederationError("unsupported_operation", "Unknown profile parameter")
-    if "#" in profile["endpoint"] or "?" in profile["endpoint"]:
-        raise FederationError("invalid_package", "Endpoint has query or fragment")
-    if binding in ("http", "git", "oci", "opcua", "mqtt") and not uri.hostname:
-        raise FederationError("invalid_package", "Missing endpoint host")
-    if binding == "http" and uri.scheme not in ("http", "https"):
-        raise FederationError("invalid_package", "HTTP endpoint scheme")
     if binding == "git":
         if uri.scheme != "https":
             raise FederationError("unsupported_operation", "Git transport not HTTPS")
@@ -356,13 +384,6 @@ def validate_profile(profile):
             )
         ):
             raise FederationError("policy_denied", "Unsafe Git format root")
-    if binding == "oci":
-        if uri.scheme != "oci" or not re.fullmatch(
-            r"/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
-            r"(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*",
-            uri.path,
-        ):
-            raise FederationError("invalid_package", "OCI repository locator")
     if binding == "oci" or binding == "file" and parameters.get("layout") == "oci-layout":
         reference = parameters.get("reference")
         if not isinstance(reference, str) or not re.fullmatch(
@@ -370,11 +391,7 @@ def validate_profile(profile):
         ):
             raise FederationError("invalid_package", "Missing or invalid OCI reference")
     if binding == "file":
-        if uri.scheme != "file" or not uri.path.startswith("/"):
-            raise FederationError("invalid_package", "File endpoint must be absolute")
-        if uri.port is not None or uri.netloc.endswith(":"):
-            raise FederationError("invalid_package", "File authority cannot specify a port")
-        if uri.hostname not in (None, "", "localhost"):
+        if uri.hostname not in _LOCAL_FILE_HOSTS:
             raise FederationError("policy_denied", "Non-local file authority")
         if parameters.get("layout") not in ("document-tree", "oci-layout"):
             raise FederationError("invalid_package", "Unknown file layout")
@@ -392,10 +409,6 @@ def validate_profile(profile):
     if binding == "mqtt":
         if uri.scheme != "mqtts":
             raise FederationError("unsupported_operation", "MQTT transport not TLS")
-        if uri.path or uri.port == 0 or not re.fullmatch(
-            r"(?:\[[^\]]+\]|[^:\[\]]+)(?::[0-9]+)?", uri.netloc
-        ):
-            raise FederationError("invalid_package", "MQTT endpoint must be a broker authority")
         topic = parameters.get("topicbase")
         if not isinstance(topic, str) or any(c in topic for c in "\x00+#") or any(
             level in ("", ".", "..") for level in topic.split("/")
@@ -412,32 +425,35 @@ def validate_profile(profile):
 def select_profile(entry, supported, *, binding=None, allow_relay=None):
     """Choose once, using allow_relay to represent the caller's route policy."""
     identity = _catalog_identity(entry)
-    candidates = entry.get("federationprofiles", [])
-    if not isinstance(candidates, list):
+    profiles = entry.get("federationprofiles", [])
+    if not isinstance(profiles, list):
         raise FederationError("invalid_package", "Profiles must be an array")
-    for profile in candidates:
-        _validate_common_profile_fields(profile)
+    candidates = []
+    for profile in profiles:
+        _, uri = _validate_common_profile_fields(profile)
         if "via" in profile and identity is None:
             raise FederationError("invalid_package", "via requires a catalog registryuri")
-    candidates = list(candidates)
-    explicit_http = [p for p in candidates if p.get("binding") == "http"]
+        candidates.append((profile, uri))
+    explicit_http = [p for p in profiles if p["binding"] == "http"]
     if "xregurl" in entry:
         xregurl = entry["xregurl"]
-        validate_profile({"binding": "http", "endpoint": xregurl})
+        implicit = {"binding": "http", "endpoint": xregurl}
+        _, uri = _validate_common_profile_fields(implicit)
         if explicit_http and not any(p.get("endpoint") == xregurl for p in explicit_http):
             raise FederationError("invalid_package", "Conflicting xregurl")
         if any(p.get("endpoint") == xregurl and "via" in p for p in explicit_http):
             raise FederationError("invalid_package", "xregurl overlaps a relayed HTTP advertisement")
-        candidates.append({"binding": "http", "endpoint": xregurl})
+        candidates.append((implicit, uri))
     eligible = [
-        p for p in candidates
-        if p.get("binding") in supported and (binding is None or p.get("binding") == binding)
+        (p, uri) for p, uri in candidates
+        if p["binding"] in supported and (binding is None or p["binding"] == binding)
     ]
     if not eligible:
         raise FederationError("unsupported_binding", "No supported advertisement")
     eligible = [
-        p for p in eligible
-        if "via" not in p or (allow_relay is not None and allow_relay(p, identity))
+        p for p, uri in eligible
+        if (p["binding"] != "file" or uri.hostname in _LOCAL_FILE_HOSTS)
+        and ("via" not in p or (allow_relay is not None and allow_relay(p, identity)))
     ]
     if not eligible:
         raise FederationError("policy_denied", "No authorized advertisement")
@@ -475,10 +491,30 @@ def execute_selected(
     return read(selected)
 
 
+@lru_cache(maxsize=1)
+def _unicode_fold_table():
+    # Use Core's Unicode edition even when the Python runtime uses an older one.
+    path = Path(__file__).resolve().parents[3] / "tools" / "unicode" / "CaseFolding-17.0.0.txt"
+    table = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        entry = line.partition("#")[0].strip()
+        if entry:
+            codepoint, status, mapping, _ = entry.split(";")
+            if status.strip() in ("C", "F"):
+                table[int(codepoint, 16)] = "".join(chr(int(part, 16)) for part in mapping.split())
+    return table
+
+
+def unicode_casefold(value):
+    """Unicode 17.0.0 default full case folding without normalization."""
+    return value.lower() if value.isascii() else value.translate(_unicode_fold_table())
+
+
 def select_label(entities, key, value):
-    """Fixture comparator: Unicode case folding, without normalization."""
+    """Compare literal keys exactly and values under Core's filter rules."""
     if not isinstance(key, str) or not isinstance(value, str):
         raise FederationError("invalid_package", "Selector requires string key/value")
+    folded = unicode_casefold(value)
     matches = []
     for entity in entities:
         if not isinstance(entity, dict):
@@ -489,7 +525,7 @@ def select_label(entities, key, value):
             for k, v in labels.items()
         ):
             raise FederationError("invalid_package", "Invalid label map")
-        if key in labels and labels[key].casefold() == value.casefold():
+        if key in labels and unicode_casefold(labels[key]) == folded:
             matches.append(entity)
     if not matches:
         raise FederationError("not_found", "No label match")

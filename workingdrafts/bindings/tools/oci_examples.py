@@ -216,8 +216,8 @@ def _descriptor(value: object, *, internal: bool = True) -> dict:
 
 
 def _node_header(node: dict) -> tuple[str, str]:
-    annotations = _object(node.get("annotations"), "node annotations")
-    if annotations.get(PREFIX + "version") != "1":
+    _object(node.get("annotations"), "node annotations")
+    if _annotation(node, "version") != "1":
         _fail("unsupported_version", "Unsupported OCI profile version")
     kind = _annotation(node, "kind")
     xid = _annotation(node, "xid")
@@ -230,7 +230,7 @@ def _node_header(node: dict) -> tuple[str, str]:
             _fail("unsupported_version", "Unsupported manifest kind")
         artifact = ARTIFACT_TYPES["version" if kind == "version" else "metadata"]
     else:
-        _fail("unsupported_version", "Unsupported OCI node media type")
+        _fail("invalid_package", "OCI node media type disagrees with descriptor")
     if node.get("artifactType") != artifact:
         _fail("invalid_package", "artifactType disagrees with the node kind")
     fields = {"version", "kind", "xid"}
@@ -385,6 +385,9 @@ class _Model:
                 _fail("invalid_package", f"Core model schema: {error.message}")
         if _has_directive(self.source, {"$include", "$includes"}):
             _fail("invalid_package", "modelresolved contains unresolved includes")
+        original = registry["entity"]["modelsource"]
+        if not _has_directive(original, {"$include", "$includes"}) and original != self.source:
+            _fail("invalid_package", "Resolved source disagrees with modelsource")
         if _has_directive(self.full, {"$include", "$includes", "ximportresources"}):
             _fail("invalid_package", "Full model is not expanded")
         if set(full_groups) != set(self.groups):
@@ -520,7 +523,9 @@ class _Model:
 
 def _record_shape(value: object) -> dict:
     record = _object(value, "entity config")
-    if type(record.get("formatversion")) is not int or record["formatversion"] != 1:
+    if type(record.get("formatversion")) is not int:
+        _fail("invalid_package", "Entity config needs an integer formatversion")
+    if record["formatversion"] != 1:
         _fail("unsupported_version", "Unsupported entity config version")
     _schema(record, "oci-record.schema.json")
     if record["kind"] == "registry" and record["entity"]["specversion"] != CORE_VERSION:
@@ -739,7 +744,7 @@ class _Builder:
             "config": _edge(config, "config", xid), "layers": [layer],
         }
         _schema(manifest, "oci-graph.schema.json")
-        return self.put(encode_json(manifest), MANIFEST_MEDIA_TYPE, artifact)
+        return self.put(encode_json(manifest), MANIFEST_MEDIA_TYPE, config["mediaType"])
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -994,8 +999,13 @@ class FixtureLayout:
             _fail("invalid_package", "A graph node must be an index or manifest")
         if node["mediaType"] != descriptor["mediaType"]:
             _fail("invalid_package", "Descriptor and node media types differ")
-        if "artifactType" in descriptor and descriptor["artifactType"] != node["artifactType"]:
-            _fail("invalid_package", "Descriptor and node artifact types differ")
+        if "artifactType" in descriptor:
+            expected = (
+                node["config"]["mediaType"] if node["mediaType"] == MANIFEST_MEDIA_TYPE
+                else node["artifactType"]
+            )
+            if descriptor["artifactType"] != expected:
+                _fail("invalid_package", "Descriptor artifactType disagrees with target")
         if _node_header(node) != (kind, xid):
             _fail("invalid_package", "Descriptor path or kind disagrees with target")
         return node
@@ -1156,7 +1166,9 @@ class FixtureLayout:
             if not found:
                 _fail("invalid_package", "Shard contains no eventual entries")
 
-    def _find(self, descriptor: dict, kind: str, xid: str, key: str) -> dict:
+    def _find(
+        self, descriptor: dict, kind: str, xid: str, key: str, *, required: bool = False,
+    ) -> dict:
         xid = canonical_xid(xid, collection=kind == "collection")
         key = canonical_xid(key, collection=kind == "collections")
         self._key(key, kind, xid)
@@ -1171,6 +1183,8 @@ class FixtureLayout:
                 for edge in node["manifests"]:
                     if _annotation(edge, "xid") == key:
                         return edge
+                if required:
+                    _fail("invalid_package", f"Missing required entry at {key}")
                 _fail("not_found", f"No entity or collection at {key}")
             selected = [
                 edge for edge in node["manifests"]
@@ -1193,16 +1207,19 @@ class FixtureLayout:
             if offset >= len(parts):
                 break
             node = self._entity_node(descriptor, kind, current)
+            required = False
             if offset == 4:
                 meta, _ = self._record(node["manifests"][1], "meta", current + "/meta")
                 if parts[4] == "meta":
                     return node["manifests"][1], "meta"
                 if "xref" in meta["entity"]:
                     _fail("unsupported_operation", "cannot_doc_xref")
+                required = xid_parts(xid)[-1] == meta["entity"]["defaultversionid"]
             collection_xid = "/" + "/".join(parts[:offset + 1])
             collection = self._required_collection(node, kind, current, collection_xid)
             current = "/" + "/".join(parts[:offset + 2])
-            descriptor = self._find(collection, "collection", collection_xid, current)
+            descriptor = self._find(collection, "collection", collection_xid, current,
+                                    required=required)
             kind = ("group", "resource", "version")[offset // 2]
         return descriptor, kind
 
@@ -1212,12 +1229,7 @@ class FixtureLayout:
         _, model = self._context()
         if xid not in model.collections(kind, owner):
             _fail("not_found", f"Unknown collection type: {xid}")
-        try:
-            return self._find(node["manifests"][-1], "collections", owner, xid)
-        except FederationError as error:
-            if error.code != "not_found":
-                raise
-            raise FederationError("invalid_package", f"Missing model collection: {xid}") from error
+        return self._find(node["manifests"][-1], "collections", owner, xid, required=True)
 
     def _collection(self, xid: str) -> dict:
         xid = canonical_xid(xid, collection=True)
@@ -1240,9 +1252,12 @@ class FixtureLayout:
         meta, _ = self._record(node["manifests"][1], "meta", xid + "/meta")
         return node, resource, meta
 
-    def _document_source(self, xid: str) -> tuple[str, dict, dict]:
+    def _one_hop(self, xid: str, *, document: bool) -> tuple[str, dict, dict]:
         xid = canonical_xid(xid)
         node, _, meta = self._resource_state(xid)
+        _, model = self._context()
+        if document and not model.resource(xid).get("hasdocument", True):
+            _fail("unsupported_operation", "Resource is metadata-only")
         target = meta["entity"].get("xref")
         if target is not None:
             node, _, meta = self._resource_state(target)
@@ -1258,12 +1273,10 @@ class FixtureLayout:
         collection_xid = resource_xid + "/versions"
         collection = self._required_collection(node, "resource", resource_xid, collection_xid)
         xid = collection_xid + "/" + quote(versionid, safe="-._~")
-        try:
-            descriptor = self._find(collection, "collection", collection_xid, xid)
-        except FederationError as error:
-            if error.code != "not_found" or versionid != meta["entity"]["defaultversionid"]:
-                raise
-            raise FederationError("invalid_package", "Default Version is missing") from error
+        descriptor = self._find(
+            collection, "collection", collection_xid, xid,
+            required=versionid == meta["entity"]["defaultversionid"],
+        )
         record, manifest = self._record(descriptor, "version", xid)
         if record["entity"]["isdefault"] != (versionid == meta["entity"]["defaultversionid"]):
             _fail("invalid_package", "Version isdefault disagrees with Meta")
@@ -1337,7 +1350,7 @@ class FixtureLayout:
             return copy.deepcopy(record["entity"])
         _, resource, _ = self._resource_state(xid)
         try:
-            target, node, meta = self._document_source(xid)
+            target, node, meta = self._one_hop(xid, document=False)
         except FederationError as error:
             if error.code != "not_found":
                 raise
@@ -1370,12 +1383,10 @@ class FixtureLayout:
             if len(parts) not in (4, 6):
                 _fail("unsupported_operation", "Only Resources and Versions have documents")
             resource_xid = "/" + "/".join(quote(part, safe="-._~") for part in parts[:4])
-            source, node, meta = self._document_source(resource_xid)
+            source, node, meta = self._one_hop(resource_xid, document=True)
             versionid = parts[5] if len(parts) == 6 else meta["entity"]["defaultversionid"]
             record, manifest, version_xid = self._version(source, node, meta, versionid)
             mode = record["document"]["mode"]
-            if mode == "metadata-only":
-                _fail("unsupported_operation", "Resource is metadata-only")
             if mode == "external":
                 _fail("unavailable", "Offline fixture helper does not fetch external documents")
             return {
@@ -1391,6 +1402,12 @@ class FixtureLayout:
             descriptor = self._collection(target)
             kind = {1: "group", 3: "resource", 5: "version"}[len(target[1:].split("/"))]
             entries = list(self._entries(descriptor, "collection", target))
+            if kind == "version":
+                owner = target.rsplit("/", 1)[0]
+                _, _, meta = self._resource_state(owner)
+                default = meta["entity"]["defaultversionid"]
+                if not any(xid_parts(_annotation(e, "xid"))[-1] == default for e in entries):
+                    _fail("invalid_package", "Default Version is missing")
             if selector is not None:
                 if not isinstance(selector, dict) or set(selector) != {"label", "value"}:
                     _fail("invalid_package", "Selector needs exactly label and value")
@@ -1411,7 +1428,7 @@ class FixtureLayout:
                 key = xid_parts(xid)[-1]
                 escaped = key.replace("~", "~0").replace("/", "~1")
                 value[key] = self._metadata(edge, kind, xid, "/" + escaped)
-            return {**result, "value": value, "pointer": ""}
+            return {**result, "value": value, "pointer": "", "complete": True}
         descriptor, kind = self._locate(target)
         pointer = ""
         if kind == "meta":
@@ -1515,7 +1532,7 @@ def example_records(example: dict) -> tuple[list[dict], dict[str, bytes]]:
             record["document"] = {
                 "mode": "metadata-only" if "none" in value else
                 "external" if "url" in value else "embedded",
-                **{key: value[key] for key in ("origin", "base") if key in value},
+                **{key: value[key] for key in ("origin", "base", "size", "digest") if key in value},
             }
         records.append(record)
     documents = example_documents(example)

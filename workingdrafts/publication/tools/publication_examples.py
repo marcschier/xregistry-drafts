@@ -29,9 +29,16 @@ class PublicationError(ValueError):
 def validate(kind, value):
     schema = {**SCHEMA, "$ref": "#/$defs/" + kind}
     schema.pop("oneOf")
-    jsonschema.Draft202012Validator(
-        schema, format_checker=jsonschema.FormatChecker(),
-    ).validate(value)
+    expected = SCHEMA["$defs"][kind].get("properties", {}).get("format", {}).get("const")
+    if expected and isinstance(value, dict) and isinstance(value.get("format"), str):
+        if value["format"] != expected:
+            raise PublicationError("unsupported_version", value["format"])
+    try:
+        jsonschema.Draft202012Validator(
+            schema, format_checker=jsonschema.FormatChecker(),
+        ).validate(value)
+    except jsonschema.ValidationError as error:
+        raise PublicationError("invalid_package", f"Invalid {kind}: {error.message}") from error
 
 
 def _access_key(access):
@@ -41,7 +48,7 @@ def _access_key(access):
     except FederationError as error:
         raise PublicationError(error.code, str(error)) from error
     binding = access["binding"]
-    if binding not in ("http", "opcua", "git", "oci", "file"):
+    if binding not in ("http", "opcua", "mqtt", "git", "oci", "file"):
         raise PublicationError("unsupported_binding", binding)
     parameters = dict(access.get("parameters", {}))
     if binding == "git":
@@ -80,8 +87,9 @@ def _source_keys(sources):
 class VersionDocuments:
     """In-memory exact-Version documents; no transport or durability claim."""
 
-    def __init__(self):
+    def __init__(self, *, resolve_model=None):
         self.objects = {}
+        self.resolve_model = resolve_model
 
     def put(self, reference, raw):
         if not isinstance(raw, bytes):
@@ -93,6 +101,12 @@ class VersionDocuments:
 
     def read(self, reference):
         key = reference_key(reference)
+        if self.resolve_model is not None:
+            model = self.resolve_model(reference["registry"])
+            group, _, resource, *_ = key[1]
+            types = model["groups"].get(group, {}).get("resources", {})
+            if resource not in types or not types[resource].get("hasdocument", True):
+                raise PublicationError("invalid_package", "Not a document Version in selected Registry")
         if key not in self.objects:
             raise PublicationError("unavailable", reference["version"])
         return self.objects[key]
@@ -121,7 +135,10 @@ def _unique_object(pairs):
 
 
 def _json(raw):
-    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise PublicationError("invalid_package", "Invalid UTF-8 JSON") from error
 
 
 def _view_key(xid):
@@ -137,7 +154,7 @@ def _check_sibling_ids(collection, kind):
         seen.add(key)
 
 
-def _checked_manifest(pin, read_document):
+def _checked_manifest(pin, read_document, supported_extensions, evidence_profiles, require_atomic):
     raw = checked_bytes(pin, read_document)
     parts = _xid_key(pin["reference"]["version"])
     if (parts[2] != "snapshots" or parts[3] != pin["digest"][7:]
@@ -145,15 +162,33 @@ def _checked_manifest(pin, read_document):
         raise PublicationError("invalid_package", "Manifest Version or Snapshot ID mismatch")
     manifest = _json(raw)
     validate("manifest", manifest)
+    extensions = manifest.get("extensions", {})
+    required = manifest.get("requiredExtensions", [])
+    if any(name not in extensions for name in required):
+        raise PublicationError("invalid_package", "Missing mandatory extension descriptor")
+    if require_atomic and manifest["capture"] != "source-snapshot":
+        raise PublicationError("unsupported_operation", "Atomic source capture unavailable")
+    for name in required:
+        if name not in supported_extensions and name not in evidence_profiles:
+            raise PublicationError("unsupported_operation", name)
+    if manifest["capture"] == "source-snapshot":
+        profiles = [name for name in required if name in evidence_profiles]
+        if not profiles:
+            raise PublicationError("invalid_package", "Missing mandatory provenance declaration")
+        for name in profiles:
+            evidence = checked_bytes(extensions[name], read_document)
+            # The caller's trusted profile interprets the bytes, not this generic reader.
+            evidence_profiles[name](evidence, manifest)
     return manifest
 
 
-def _check_snapshot(pin, read_document, supported_extensions):
-    manifest = _checked_manifest(pin, read_document)
+def _check_snapshot(pin, read_document, supported_extensions, *, evidence_profiles=None,
+                    require_atomic=False, channel_scope=None):
+    profiles = evidence_profiles or {}
+    manifest = _checked_manifest(pin, read_document, supported_extensions, profiles, require_atomic)
+    if channel_scope is not None and manifest["scope"] != channel_scope:
+        raise PublicationError("inconsistent_snapshot", "scope")
     extensions = manifest.get("extensions", {})
-    for name in manifest.get("requiredExtensions", []):
-        if name not in extensions or name not in supported_extensions:
-            raise PublicationError("unsupported_operation", name)
     registry = _json(checked_bytes(manifest["registry"], read_document))
     expected = set()
     for group_type, group_model in registry["model"]["groups"].items():
@@ -190,25 +225,32 @@ def _check_snapshot(pin, read_document, supported_extensions):
         raise PublicationError("invalid_package", "missing document association")
     composition = None
     for name, descriptor in extensions.items():
+        if manifest["capture"] == "source-snapshot" and name in profiles:
+            continue
         raw = checked_bytes(descriptor, read_document)
         if name == COMPOSITION_EXTENSION:
             composition = raw
     return manifest, composition
 
 
-def check_snapshot(pin, read_document, supported_extensions=()):
+def check_snapshot(pin, read_document, supported_extensions=(), *, evidence_profiles=None,
+                   require_atomic=False):
     """Check integrity, sibling ID uniqueness, and document associations."""
-    manifest, _ = _check_snapshot(pin, read_document, supported_extensions)
+    manifest, _ = _check_snapshot(pin, read_document, supported_extensions,
+                                  evidence_profiles=evidence_profiles, require_atomic=require_atomic)
     return manifest
 
 
-def _open_context(context, read_document, supported_extensions):
+def _open_context(context, read_document, supported_extensions, evidence_profiles, require_atomic):
     validate("open", context)
     if "channel" in context:
         reference = context["channel"]["reference"]
         _access_key(reference["registry"])
-        _xid_key(reference["resource"])
-    manifest, composition = _check_snapshot(context["snapshot"], read_document, supported_extensions)
+        Channels._key(reference["resource"])
+    manifest, composition = _check_snapshot(
+        context["snapshot"], read_document, supported_extensions,
+        evidence_profiles=evidence_profiles, require_atomic=require_atomic,
+    )
     if "sources" in context and composition is None:
         raise PublicationError("invalid_package", "Repeated sources lack a composition record")
     for name in ("scope", "completeness"):
@@ -221,32 +263,33 @@ def _open_context(context, read_document, supported_extensions):
     return manifest, composition
 
 
-def open_context(context, read_document, supported_extensions=()):
-    manifest, _ = _open_context(context, read_document, supported_extensions)
+def open_context(context, read_document, supported_extensions=(), *, evidence_profiles=None,
+                 require_atomic=False):
+    manifest, _ = _open_context(context, read_document, supported_extensions,
+                                evidence_profiles, require_atomic)
     return manifest
 
 
-def check_composition(context, read_document, supported_extensions=()):
+def check_composition(context, read_document, supported_extensions=(), *, evidence_profiles=None):
     """Verify reconstruction inputs without running a composition policy."""
-    _, raw = _open_context(context, read_document, supported_extensions)
+    _, raw = _open_context(context, read_document, supported_extensions, evidence_profiles, False)
     if raw is None:
         raise PublicationError("unsupported_operation", "No composition record")
-    try:
-        record = _json(raw)
-        validate("composition", record)
-    except (UnicodeDecodeError, json.JSONDecodeError, jsonschema.ValidationError) as error:
-        raise PublicationError("invalid_package", "Invalid composition record") from error
+    record = _json(raw)
+    validate("composition", record)
     sources = _source_keys(record["sources"])
     if "sources" in context and _source_keys(context["sources"]) != sources:
         raise PublicationError("inconsistent_snapshot", "sources")
     for name in ("policy", "model"):
         checked_bytes(record[name], read_document)
     for source in record["sources"]:
-        _checked_manifest(source["snapshot"], read_document)
+        _checked_manifest(source["snapshot"], read_document, supported_extensions,
+                          evidence_profiles or {}, False)
     return record
 
 
-def open_package(directory, *, max_bytes=16 * 1024 * 1024, max_objects=100000):
+def open_package(directory, *, max_bytes=16 * 1024 * 1024, max_objects=100000,
+                 evidence_profiles=None, require_atomic=False):
     directory = Path(directory).resolve()
     with (directory / "publication-package.json").open("rb") as stream:
         metadata = stream.read(max_bytes + 1)
@@ -274,7 +317,8 @@ def open_package(directory, *, max_bytes=16 * 1024 * 1024, max_objects=100000):
         if remaining < 0:
             raise PublicationError("limit_exceeded", relative)
         documents.put(reference, raw)
-    return open_context(package["context"], documents.read)
+    return open_context(package["context"], documents.read,
+                        evidence_profiles=evidence_profiles, require_atomic=require_atomic)
 
 
 def _checked_bundle_path(directory, relative):
@@ -303,27 +347,45 @@ def _checked_bundle_path(directory, relative):
 
 
 class Channels:
-    """Illustrate serialized conditional state changes; no durability claim."""
+    """One Registry's serialized channel operations; no durability claim."""
 
-    def __init__(self):
+    def __init__(self, *, evidence_profiles=None):
         self.records = {}
         self.retired = set()
+        self.evidence_profiles = evidence_profiles
+
+    @staticmethod
+    def _key(identifier):
+        parts = _xid_key(identifier)
+        if len(parts) != 4 or parts[2] != "channels":
+            raise PublicationError("invalid_package", "Expected a channel Resource XID")
+        return "/" + "/".join(parts)
+
+    def open(self, identifier, read_document, *, require_atomic=False):
+        record = self.records[self._key(identifier)]
+        manifest, _ = _check_snapshot(
+            record["head"], read_document, (), channel_scope=record["scope"],
+            evidence_profiles=self.evidence_profiles, require_atomic=require_atomic,
+        )
+        return manifest
 
     def create(self, identifier, scope, head, read_document):
+        identifier = self._key(identifier)
         if identifier in self.records or identifier in self.retired:
             raise PublicationError("conflict", "channel identity already used")
-        manifest = check_snapshot(head, read_document)
+        manifest = check_snapshot(head, read_document, evidence_profiles=self.evidence_profiles)
         if manifest["scope"] != scope:
             raise PublicationError("invalid_attribute", "head: manifest scope differs")
         self.records[identifier] = {"scope": scope, "head": deepcopy(head), "epoch": 1}
 
     def move(self, identifier, epoch, head, read_document):
+        identifier = self._key(identifier)
         record = self.records[identifier]
         if epoch is None:
             raise PublicationError("invalid_attribute", "epoch: expected Meta epoch is required")
         if record["epoch"] != epoch:
             raise PublicationError("mismatched_epoch", identifier)
-        manifest = check_snapshot(head, read_document)
+        manifest = check_snapshot(head, read_document, evidence_profiles=self.evidence_profiles)
         if record["scope"] != manifest["scope"]:
             raise PublicationError("invalid_attribute", "head: manifest scope differs")
         self.records[identifier] = {
@@ -331,6 +393,7 @@ class Channels:
         }
 
     def delete(self, identifier, epoch):
+        identifier = self._key(identifier)
         if self.records[identifier]["epoch"] != epoch:
             raise PublicationError("mismatched_epoch", identifier)
         del self.records[identifier]

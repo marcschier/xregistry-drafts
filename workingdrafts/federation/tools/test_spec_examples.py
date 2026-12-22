@@ -12,8 +12,8 @@ import jsonschema
 import pytest
 
 from workingdrafts.federation.tools.federation_examples import (
-    FederationError, execute_selected, select_label, select_profile, select_version, validate_profile,
-    validate_xid,
+    FederationError, execute_selected, load_examples, select_label, select_profile,
+    select_version, validate_example_source, validate_profile, validate_xid,
 )
 from workingdrafts.federation.tools.federation_resolution_examples import (
     Source, check_composed_siblings, resolve_resource_read, select_composed_label,
@@ -88,6 +88,36 @@ def test_retained_selection_requests_labels_and_independent_contexts():
     resource = SELECTION["registry"]["documents"]["main"]["assets"]["item"]
     assert select_version(resource)["versionid"] == "v1"
     assert select_version(resource, "v2")["labels"] == {"stage": "development"}
+
+
+def test_label_values_use_unicode_17_full_folding_without_normalization():
+    entity = {"labels": {"Stage": "\ua7ce-Stra\u00dfe-\u00e9"}}
+    assert select_label([entity], "Stage", "\ua7cf-STRASSE-\u00c9") is entity
+    for key, value in (("stage", "\ua7cf-strasse-\u00e9"), ("Stage", "\ua7cf-strasse-e\u0301")):
+        with pytest.raises(FederationError) as error:
+            select_label([entity], key, value)
+        assert error.value.code == "not_found"
+
+
+def test_external_evidence_requires_an_absolute_base_if_supplied_and_a_complete_pair():
+    linked = load_examples()["linked"]
+    source = {"exampleformat": 1, "examples": {"linked": linked}}
+    documents = linked["documents"]
+    xid = next(key for key, value in documents.items() if "url" in value)
+    document = documents[xid]
+    document["base"] = "https://example.org/assets/"
+    validate_example_source(source)
+    document.update(size=0, digest="sha256:" + "0" * 64)
+    validate_example_source(source)
+    for invalid in (
+        dict(document, base="assets/"), dict(document, origin=document["url"]),
+        dict(document, digest="ff"), {"url": document["url"], "size": 0},
+        {"url": document["url"], "digest": document["digest"]},
+    ):
+        documents[xid] = invalid
+        with pytest.raises(FederationError) as error:
+            validate_example_source(source)
+        assert error.value.code == "invalid_package"
 
 
 @pytest.mark.parametrize("local_shadow", [True, False], ids=["unique-after-shadowing", "ambiguous-without-shadow"])
@@ -343,6 +373,23 @@ def test_xregurl_cannot_bypass_the_matching_http_relay_policy(bridge_entry):
         select_profile(bridge_entry, {"http"}, allow_relay=allow_relay)
     assert error.value.code == "invalid_package"
     allow_relay.assert_not_called()
+
+
+def test_unknown_selected_parameter_precedes_missing_root_without_retry(bridge_entry):
+    mqtt, opcua = bridge_entry["federationprofiles"]
+    opcua["parameters"] = {"extension": True}
+    bridge_entry["federationprofiles"] = [opcua, dict(mqtt, priority=100)]
+    before = deepcopy(bridge_entry)
+    read_root, read = Mock(), Mock()
+    with pytest.raises(FederationError) as error:
+        execute_selected(
+            bridge_entry, {"opcua", "mqtt"}, read, read_root=read_root,
+            allow_relay=lambda *_: True,
+        )
+    assert error.value.code == "unsupported_operation"
+    assert bridge_entry == before
+    read_root.assert_not_called()
+    read.assert_not_called()
 
 
 def test_relay_without_route_authorization_is_not_contacted(bridge_entry):

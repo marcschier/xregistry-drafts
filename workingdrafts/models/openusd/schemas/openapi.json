@@ -5445,7 +5445,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -5462,11 +5462,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             }
@@ -5696,7 +5696,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -5713,11 +5713,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             }
@@ -5908,7 +5908,7 @@
           },
           "rootlayer": {
             "type": "string",
-            "description": "The assetidentifier of this container's single RootLayer usdasset, so a Consumer finds the composition entry point without scanning the collection"
+            "description": "The assetidentifier of the one default Version in this Group whose assetkind is RootLayer"
           }
         }
       },
@@ -6574,7 +6574,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -6591,11 +6591,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             },
@@ -6739,7 +6739,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -6756,11 +6756,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             },
@@ -6935,7 +6935,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -6952,11 +6952,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             },
@@ -7150,7 +7150,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -7167,11 +7167,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             },
@@ -7341,7 +7341,7 @@
           },
           "assetidentifier": {
             "type": "string",
-            "description": "The Resource's authoritative asset identifier. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
+            "description": "The authoritative identifier shared by all Versions of this Resource. In an Asset Container Group it is the normalized authored USD asset identifier. In a Schema Plugin Group it is plugInfo.json for the plugin manifest or generatedSchema.usda for the generated schema. The usdassetid is constructed from this value, never the reverse."
           },
           "assetkind": {
             "type": "string",
@@ -7358,11 +7358,11 @@
               "GeneratedSchema",
               "Manifest"
             ],
-            "description": "The role this artifact plays in its container's composition closure. Exactly one usdasset in an asset container has the value RootLayer"
+            "description": "The role of this Version. Exactly one default Version in an Asset Container Group has the value RootLayer. No Version in a Schema Plugin Group can have that value."
           },
           "dependson": {
             "type": "array",
-            "description": "The assetidentifier values of the Resources that supply this Version's direct dependencies, in authored reference order. For an embedded member without a separate Resource, the entry identifies the containing package.",
+            "description": "Identifiers of this Version's direct dependencies in authored reference order, using the assetidentifier shared by each supplying Resource's Versions. For an embedded member without a separate Resource, the entry identifies the containing package.",
             "items": {
               "type": "string"
             },
@@ -7538,7 +7538,7 @@
           },
           "rootlayer": {
             "type": "string",
-            "description": "The assetidentifier of this container's single RootLayer usdasset, so a Consumer finds the composition entry point without scanning the collection",
+            "description": "The assetidentifier of the one default Version in this Group whose assetkind is RootLayer",
             "nullable": true
           }
         },
@@ -7662,7 +7662,7 @@
           },
           "rootlayer": {
             "type": "string",
-            "description": "The assetidentifier of this container's single RootLayer usdasset, so a Consumer finds the composition entry point without scanning the collection",
+            "description": "The assetidentifier of the one default Version in this Group whose assetkind is RootLayer",
             "nullable": true
           }
         },

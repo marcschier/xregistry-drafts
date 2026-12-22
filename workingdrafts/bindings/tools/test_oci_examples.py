@@ -8,6 +8,7 @@ from unittest.mock import call, patch
 import pytest
 
 from workingdrafts.bindings.tools import oci_examples as oci
+from workingdrafts.bindings.tools import mapping_examples as mapping
 from workingdrafts.bindings.tools.mapping_examples import sample_records as document_sample_records
 from workingdrafts.federation.tools.federation_examples import FederationError
 
@@ -500,6 +501,90 @@ def test_oci_document_digest_mismatch_is_rejected(private_layout):
     assert _document_edge(graph, BINARY)["digest"] not in {entry.get("digest") for entry in trace}
 
 
+@pytest.mark.parametrize(
+    "edge,artifact,valid",
+    [
+        (0, "application/vnd.xregistry.entity.v1+json", True),
+        (0, "application/vnd.xregistry.metadata.v1+json", False),
+        (1, "application/vnd.xregistry.collections.v1+json", True),
+        (1, "application/vnd.xregistry.entity.v1+json", False),
+    ],
+)
+def test_oci_optional_artifact_type_depends_on_target(private_layout, edge, artifact, valid):
+    graph = private_layout
+    _edit_node(graph, graph["root"], lambda root: root["manifests"][edge].update(artifactType=artifact))
+    if valid:
+        assert oci.validate_layout(graph["path"])["records"] == 24
+    else:
+        with pytest.raises(FederationError) as error:
+            oci.validate_layout(graph["path"])
+        assert error.value.code == "invalid_package"
+
+
+def test_oci_profile_validation_is_distinct_from_layout_annotations(private_layout):
+    graph = private_layout
+    entry = graph["path"] / "index.json"
+    index = json.loads(entry.read_bytes())
+    index["manifests"][0]["annotations"][PREFIX + "other"] = "layout"
+    entry.write_bytes(_json_bytes(index))
+    _edit_node(graph, graph["root"], lambda root: root["annotations"].update({"example.other": "ok"}))
+    assert oci.validate_layout(graph["path"])["records"] == 24
+    graph = _graph(graph["path"])
+    _edit_node(graph, graph["root"], lambda root: root["annotations"].update({PREFIX + "other": "bad"}))
+    with pytest.raises(FederationError) as error:
+        oci.FixtureLayout(graph["path"])
+    assert error.value.code == "invalid_package"
+
+
+def test_oci_metadata_only_precedes_dangling_alias_resolution(tmp_path, shared_records):
+    records, documents = copy.deepcopy(shared_records)
+    note = "/documents/main/notes/item"
+    records = [r for r in records if not r["entity"]["xid"].startswith(note + "/versions/")]
+    _record(records, note + "/meta")["entity"] = {
+        "noteid": "item", "xid": note + "/meta", "xref": "/documents/main/notes/absent",
+    }
+    oci.build_layout(tmp_path, records, documents)
+    reader = oci.FixtureLayout(tmp_path)
+    for target in (note, note + "/versions/v1"):
+        with pytest.raises(FederationError) as error:
+            reader.lookup(target, operation="document")
+        assert error.value.code == "unsupported_operation"
+    assert reader.lookup("/mirrors/local/assets/copy/versions/v2", operation="document")["data"] == b""
+    with pytest.raises(FederationError) as error:
+        reader.lookup("/documents/main/notes", operation="collection",
+                      selector={"label": "stage", "value": "production"})
+    assert error.value.code == "not_found"
+
+
+def test_oci_enumeration_and_required_default_are_not_ordinary_lookup(private_layout):
+    graph = private_layout
+    reader = oci.FixtureLayout(graph["path"])
+    versions = ITEM + "/versions"
+    complete = reader.lookup(versions, operation="collection")
+    assert complete["complete"] is True and set(complete["value"]) == {"v1", "v2"}
+    selected = reader.lookup(versions, operation="collection", selector={"label": "stage", "value": "PRODUCTION"})
+    assert "complete" not in selected and selected["value"]["xid"] == V1
+    with pytest.raises(FederationError) as error:
+        reader.lookup(versions + "/absent")
+    assert error.value.code == "not_found"
+    _edit_node(graph, _index(graph, "collection", versions), lambda index: index["manifests"].pop(0))
+    for target, operation in ((V1, "entity"), (versions, "collection"), (ITEM, "document")):
+        with pytest.raises(FederationError) as error:
+            oci.lookup_layout(graph["path"], target, operation=operation)
+        assert error.value.code == "invalid_package"
+
+
+def test_oci_distinguishes_missing_advertised_and_unadvertised_root(private_layout):
+    graph = private_layout
+    path = graph["path"]
+    _blob_path(path, graph["root"]).unlink()
+    for reference, code in (("snapshot", "invalid_package"), (graph["root"]["digest"], "invalid_package"),
+                            (_digest(b"not advertised"), "not_found")):
+        with pytest.raises(FederationError) as error:
+            oci.FixtureLayout(path, reference)
+        assert error.value.code == code
+
+
 def _linked_records(shared_records):
     records, documents = copy.deepcopy(shared_records)
     _record(records, "/")["snapshot"] = "linked"
@@ -507,6 +592,43 @@ def _linked_records(shared_records):
     _record(records, V2)["entity"]["asseturl"] = "https://documents.example.test/unrecorded-v2"
     documents.pop(V2)
     return records, documents
+
+
+def test_linked_external_evidence_round_trips_without_fetching(tmp_path):
+    example = oci.load_example("linked")
+    xid = next(xid for xid, item in example["documents"].items() if "url" in item)
+    evidence = {"base": "https://example.org/specs/", "size": 0, "digest": _digest(b"")}
+    example["documents"][xid].update(evidence)
+    records, documents = oci.example_records(example)
+    oci.build_layout(tmp_path, records, documents)
+    reader = oci.FixtureLayout(tmp_path)
+    assert reader.validate()["snapshot"] == "linked"
+    graph = _graph(tmp_path)
+    config = _metadata_pair(graph, "version", xid)[1]
+    assert json.loads(_blob_path(tmp_path, config).read_bytes())["document"] == {
+        "mode": "external", **evidence,
+    }
+    with pytest.raises(FederationError) as error:
+        reader.lookup(xid, operation="document")
+    assert error.value.code == "unavailable"
+    tree = mapping.DocumentTree(mapping.MemoryStore(mapping.example_tree(example)))
+    assert tree.document_descriptor(xid) == {
+        "kind": "external", "uri": example["documents"][xid]["url"],
+        "base": evidence["base"], "size": 0, "sha256": hashlib.sha256(b"").hexdigest(),
+    }
+
+
+@pytest.mark.parametrize("fields", [
+    {"size": 0}, {"digest": _digest(b"")}, {"origin": "https://example.org/copied"},
+    {"base": "relative/"}, {"size": 1, "digest": "sha256:bad"},
+])
+def test_oci_rejects_malformed_external_evidence(tmp_path, shared_records, fields):
+    records, documents = _linked_records(shared_records)
+    _record(records, V2)["document"].update(fields)
+    with pytest.raises(FederationError) as error:
+        oci.build_layout(tmp_path, records, documents)
+    assert error.value.code == "invalid_package"
+    assert not (tmp_path / "index.json").exists()
 
 
 def test_oci_external_only_document_cannot_be_offline_complete(tmp_path, shared_records):
@@ -630,6 +752,11 @@ def test_oci_tag_duplicate_eligible_entries_are_ambiguous_at_same_digest(tmp_pat
         oci.FixtureLayout(tmp_path, "snapshot")
     assert error.value.code == "ambiguous"
     assert oci.FixtureLayout(tmp_path).root_digest == root["digest"]
+    head["manifests"][1] = {**root, "size": root["size"] + 1}
+    index.write_bytes(_json_bytes(head))
+    with pytest.raises(FederationError) as error:
+        oci.FixtureLayout(tmp_path)
+    assert error.value.code == "invalid_package"
 
 
 def test_oci_tag_does_not_fall_back_when_selected_entry_fails_integrity(tmp_path):

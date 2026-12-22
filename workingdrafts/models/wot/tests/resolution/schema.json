@@ -110,7 +110,8 @@
         "floorTerm": {
           "enum": [
             "tm:minVersion",
-            "td:minVersion"
+            "td:minVersion",
+            "uav:minVersion"
           ]
         },
         "local": {

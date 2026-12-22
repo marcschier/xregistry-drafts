@@ -27,8 +27,7 @@
             },
             "compatibilityline": {
               "type": "uriabsolute",
-              "immutable": true,
-              "description": "The optional, authorized compatibility line fixed at creation."
+              "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
             }
           }
         }
@@ -51,8 +50,7 @@
             },
             "compatibilityline": {
               "type": "uriabsolute",
-              "immutable": true,
-              "description": "The optional, authorized compatibility line fixed at creation."
+              "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
             }
           }
         }
