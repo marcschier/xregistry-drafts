@@ -23,14 +23,15 @@ with reproducible generation commands and current generator limitations.
 [Shared federation](../../federation/spec.md) defines read-only resolution
 after catalog selection.
 The specification defines
-[base and resolvable conformance](spec.md#10-conformance) separately.
+[base catalog entries](spec.md#34-base-catalog-entries) and
+[resolvable entries](spec.md#65-federation-resolvable-entry) separately.
 The base catalog can store entries without access methods. A resolvable
 entry requires an advertisement usable by the Consumer under its binding
 support and policy. Advertising access does not establish reachability
 or trust.
 
 The [tools directory](tools) contains this model's conformance tests.
-Run them from the repository root in PowerShell:
+The following PowerShell command runs them from the repository root:
 
 ```powershell
 python -B -m pytest workingdrafts\models\registry\tools -q

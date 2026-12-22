@@ -228,20 +228,27 @@ def file_root(profile, boundary):
         components.pop()
     _require(all(p not in ("", ".", "..") for p in components),
              "Empty or dot file URI component", "policy_denied")
-    windows = bool(components and re.fullmatch(r"[A-Za-z]:", components[0]))
-    if os.name == "nt":
-        _require(windows, "Windows requires an absolute drive URI",
-                 "unsupported_operation")
+    first = components[0] if components else ""
+    windows = re.fullmatch(r"[A-Za-z]:", first) is not None
+    _require(not re.fullmatch(r"[A-Za-z]\|", first),
+             "Legacy Windows drive designator prohibited", "policy_denied")
+    _require(not any(re.fullmatch(r"[A-Za-z]:", part) for part in components[1:]),
+             "Nested drive designator prohibited", "policy_denied")
+    if windows:
         for part in components[1:]:
             _require(
                 not re.search(r'[:<>"|?*]', part)
                 and not part.endswith((" ", ".")) and not _DEVICE.match(part),
                 "Unsafe Windows file URI component", "policy_denied",
             )
-        root = Path(components[0] + "\\" + "\\".join(components[1:]))
+    elif os.name == "nt":
+        _require(not re.match(r"[A-Za-z]:", first),
+                 "Drive-relative Windows path prohibited", "policy_denied")
+    _require(windows == (os.name == "nt"),
+             "File path form not supported by host", "unsupported_operation")
+    if windows:
+        root = Path(first + "\\" + "\\".join(components[1:]))
     else:
-        _require(not windows and not (components and components[0].endswith("|")),
-                 "Windows file URI on a non-Windows host", "unsupported_operation")
         root = Path("/").joinpath(*components)
     boundary = Path(boundary).absolute()
     _checked_path(boundary, directory=True, missing="not_found")
@@ -354,8 +361,8 @@ class GitStore(_Store):
         self.git_dir = Path(git_dir).absolute()
         self.path = _git_path(path)
         self.revision = _revision(revision)
-        _checked_path(self.git_dir, directory=True, missing="not_found")
-        _checked_path(self.git_dir / "objects", directory=True, missing="not_found")
+        _checked_path(self.git_dir, directory=True, missing="unavailable")
+        _checked_path(self.git_dir / "objects", directory=True, missing="unavailable")
         info = _checked_path(self.git_dir / "config")
         _require(info.st_size <= self.max_file_bytes, "Git config byte limit",
                  "limit_exceeded")
@@ -402,16 +409,16 @@ class GitStore(_Store):
         self._object_bytes = 0
         if self.revision.startswith("refs/"):
             self._git("check-ref-format", self.revision, code="invalid_package")
+            self._git("show-ref", "--exists", self.revision, code="unavailable",
+                      exit_codes={2: "not_found"})
+            oid = self._git("show-ref", "--verify", "--hash", self.revision,
+                            code="unavailable").strip().decode("ascii")
         else:
             _require(len(self.revision) == self._oid_bytes * 2,
                      "Revision OID does not match repository object format")
-        oid = self._git(
-            "rev-parse", "--verify", "--end-of-options", self.revision,
-            code="not_found",
-        ).strip().decode("ascii")
-        self._git("cat-file", "-e", oid, code="not_found")
+            oid = self.revision
         for _ in range(32):
-            kind, data = self._object(oid)
+            kind, data = self._object(oid, read_failure="unavailable")
             if kind == "commit":
                 self.pin = oid
                 match = re.match(rb"tree ([0-9a-f]+)\n", data)
@@ -429,7 +436,7 @@ class GitStore(_Store):
             self._mode(mode, directory=True)
         self._root_tree = tree
 
-    def _git(self, *arguments, code="inconsistent_snapshot"):
+    def _git(self, *arguments, code="inconsistent_snapshot", exit_codes=None):
         command = [
             "git", "--no-pager", "--no-replace-objects",
             "--git-dir=" + str(self.git_dir),
@@ -455,27 +462,28 @@ class GitStore(_Store):
                 diagnostic,
             )
             raise FederationError(
-                code, f"Git {arguments[0]} failed (exit {result.returncode}): "
+                (exit_codes or {}).get(result.returncode, code),
+                f"Git {arguments[0]} failed (exit {result.returncode}): "
                 + diagnostic[:400],
             )
         return result.stdout
 
-    def _object(self, oid):
+    def _object(self, oid, *, read_failure="inconsistent_snapshot"):
         _require(re.fullmatch(r"[0-9a-f]+", oid) is not None
                  and len(oid) == self._oid_bytes * 2, "Invalid Git object ID")
         if oid not in self._objects:
             loose = self.git_dir / "objects" / oid[:2] / oid[2:]
             if loose.exists():
                 _checked_path(loose)
-            kind = self._git("cat-file", "-t", oid).strip().decode("ascii")
+            kind = self._git("cat-file", "-t", oid, code=read_failure).strip().decode("ascii")
             _require(kind in ("commit", "tag", "tree", "blob"), "Unknown Git object type")
-            size = int(self._git("cat-file", "-s", oid).strip())
+            size = int(self._git("cat-file", "-s", oid, code=read_failure).strip())
             _require(0 <= size <= self.max_file_bytes, "Git object byte limit",
                      "limit_exceeded")
             _require(len(self._objects) < self.max_files
                      and self._object_bytes + size <= self.max_total_bytes,
                      "Git object traversal limit", "limit_exceeded")
-            data = self._git("cat-file", kind, oid)
+            data = self._git("cat-file", kind, oid, code=read_failure)
             digest = hashlib.new(
                 self._algorithm, f"{kind} {len(data)}\0".encode("ascii") + data
             ).hexdigest()
@@ -1036,10 +1044,16 @@ class DocumentTree:
         self.store.finish()
         return data
 
+    @staticmethod
+    def _document_view_entity(record, pointer):
+        entity = copy.deepcopy(record["entity"])
+        entity.pop("documenturl", None)
+        entity["self"] = "#" + pointer
+        return entity
+
     def _materialize(self, xid, pointer):
         record = self.read_record(xid)
-        entity = copy.deepcopy(record["entity"])
-        entity["self"] = "#" + pointer
+        entity = self._document_view_entity(record, pointer)
         if record["kind"] in ("registry", "group"):
             for reference in record["collections"]:
                 name = xid_parts(reference["xid"], collection=True)[-1]
@@ -1055,8 +1069,7 @@ class DocumentTree:
         elif record["kind"] == "resource":
             _, meta, versions = self._state(xid)
             meta_pointer = _pointer(pointer, "meta")
-            entity["meta"] = copy.deepcopy(meta["entity"])
-            entity["meta"]["self"] = "#" + meta_pointer
+            entity["meta"] = self._document_view_entity(meta, meta_pointer)
             entity["metaurl"] = "#" + meta_pointer
             if versions is not None:
                 version_pointer = _pointer(pointer, "versions")

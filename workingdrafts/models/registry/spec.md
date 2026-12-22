@@ -19,8 +19,10 @@ A Consumer can discover an entry without fetching or copying the contents it
 describes.
 
 **Status:** Unreleased working draft, Version 1.0-rc1. This specification uses
-[xRegistry Core][Core] and the [Core model language][Model], Version
-1.0-rc4. It is not part of a released xRegistry specification.
+[xRegistry Core][Core] and the [Core model language][Model] from the same
+repository revision as this draft. The Core wire version is `1.0-rc4`;
+that value does not identify a repository revision or override a binding's
+explicit Core edition.
 
 ## Table of Contents
 
@@ -31,6 +33,7 @@ describes.
   - [3.1. Hierarchy](#31-hierarchy)
   - [3.2. Versions and References](#32-versions-and-references)
   - [3.3. Document View](#33-document-view)
+  - [3.4. Base Catalog Entries](#34-base-catalog-entries)
 - [4. Catalog Attributes](#4-catalog-attributes)
   - [4.1. `xregurl`](#41-xregurl)
   - [4.2. `weburl`](#42-weburl)
@@ -55,11 +58,11 @@ describes.
   - [6.2. Advertisement Selection](#62-advertisement-selection)
   - [6.3. Consistency and Failure](#63-consistency-and-failure)
   - [6.4. Identity Check](#64-identity-check)
+  - [6.5. Federation-Resolvable Entry](#65-federation-resolvable-entry)
 - [7. Descriptive Relationships](#7-descriptive-relationships)
 - [8. Error Handling](#8-error-handling)
 - [9. Security Considerations](#9-security-considerations)
-- [10. Conformance](#10-conformance)
-- [11. Semantic Validation](#11-semantic-validation)
+- [10. Semantic Validation](#10-semantic-validation)
 - [References](#references)
 
 ## 1. Overview
@@ -93,9 +96,9 @@ adopt the catalog's model.
 
 ## 2. Notations and Terminology
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
-"SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
-document are to be interpreted as described in [RFC 2119][RFC2119].
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
+"SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
+interpreted as described in [RFC 2119][RFC2119].
 
 Core defines Registry, Group, Resource, Meta, and Version. It also defines
 XID, API view, and document view. This specification uses these additional
@@ -202,12 +205,7 @@ collection name MUST be `registries`. Canonical entry XIDs have the form:
 
 A catalog-description Version XID appends `/versions/<versionid>` to the
 entry XID. The entry's Meta entity XID appends `/meta` instead.
-All identifiers MUST follow
-[Core ID rules][Core IDs]. IDs MUST be unique case-insensitively within
-their parent scope, but lookups MUST be case-sensitive. For example,
-`Catalog` and `catalog` MUST NOT identify different siblings. A lookup
-using the wrong case MUST be treated as not found, not normalized to an
-existing ID.
+Identifiers and lookups MUST follow [Core ID rules][Core IDs].
 
 IDs MUST contain 1 to 128 ASCII characters. The first character MUST be a
 letter, digit, or `_`. Subsequent characters MUST be letters, digits,
@@ -222,10 +220,11 @@ A Producer MUST NOT assume that a Category ID selects a protocol, grants
 trust, or proves a target model. Empty Categories are valid. A catalog MAY
 host other Group types in addition to this domain.
 
-Registry Resources MUST have `hasdocument: false`, so their metadata is their
-document. This domain defines no separate `registry` document,
-`registrybase64` content, or `registryurl` document locator. The `xregurl`
-domain attribute does not replace a Core document locator.
+The model sets [`hasdocument: false`][Model hasdocument] on the `registry`
+Resource type. Its entries are metadata-only Resources. This domain defines
+no separate `registry` document, `registrybase64` content, or `registryurl`
+document locator. The `xregurl` domain attribute does not replace a Core
+document locator.
 
 ### 3.2. Versions and References
 
@@ -260,23 +259,8 @@ It does not make the remote document or Resource a Core alias.
 
 Document-view serialization MUST follow Core's
 [Multiple Document View][Core multiple document view] and the
-[`doc` flag][Core doc]. In particular, it MUST:
-
-- Suppress inherited default-Version attributes on Resources.
-- Suppress `formatvalidated` and `compatibilityvalidated` on Versions.
-- Suppress `shortself` on every entity.
-- Exclude alias-target attributes from the source Resource and its Meta
-  entity, even if the target is separately included elsewhere in the
-  document. The source retains its own identity and Core `xref`.
-- Serialize Resources and Versions as xRegistry metadata, not as separate
-  domain document bytes.
-
-If, and only if, the referenced entity or collection is included in the
-serialized output, the Core navigation attributes `self`, `<COLLECTION>url`,
-`metaurl`, and `defaultversionurl` MUST become `#JSON-POINTER` references.
-Each pointer MUST locate its target within the current response document,
-using JSON Pointer escaping, and MUST NOT include a protocol suffix such as
-`$details`. Its base is not necessarily the catalog Registry root.
+[`doc` flag][Core doc]. An alias retains its own identity and `xref`
+even when the target appears separately in the same response.
 
 If the referenced entity or collection is not included, the applicable
 absolute Core API URL MUST be retained rather than inventing a pointer to
@@ -326,11 +310,27 @@ remains the catalog-scoped identity. If a relationship is present, its
 `target` likewise remains a catalog reference even when the target entry
 is included.
 
-When a document-view request targets an alias's `versions` collection or one
-of its Versions, the server MUST generate
+When a document-view request targets an alias's `versions` collection or
+one of the alias's Versions, the server MUST report
 [Core `cannot_doc_xref`][Core alias doc] rather than resolve the target or
 follow an alias chain. Reading the alias Resource itself in document view
 remains valid and MUST preserve Core's non-expanding serialization.
+
+### 3.4. Base Catalog Entries
+
+A base catalog implementation MUST conform to the [Core edition][Core]
+used by this draft and apply the authoritative domain model, including
+its hierarchy, metadata-only Resources, and Version semantics. It MUST
+accept conforming entries without labels, `registrytypes`, `authority`,
+`relationships`, `federationprofiles`, `xregurl`, `weburl`, or `registryuri`.
+
+When a domain attribute is supplied, its types and semantic constraints
+apply. Unknown `binding` values and relationship types MUST remain valid
+catalog data if their common fields are valid. A base catalog is not
+REQUIRED to implement any advertised transport or reachability check.
+
+A base entry MAY describe only a website, or have no endpoint at all.
+Failure to resolve such an entry MUST NOT invalidate it as catalog data.
 
 ## 4. Catalog Attributes
 
@@ -470,8 +470,9 @@ agreement without changing Core comparison rules.
   [Registry identity](../../federation/spec.md#registry-identity) of the
   logical target that the entry describes.
 - Constraints:
-  - OPTIONAL. When present, it MUST be an absolute URI without a
-    fragment. Compare decoded strings exactly, without normalization.
+  - OPTIONAL. A present value MUST be an absolute URI without a fragment.
+    Consumers MUST compare decoded `registryuri` strings exactly, without
+    normalization.
   - The model declares Core `matchversions`. Presence and exact value
     MUST agree across the entry's description Versions. Producers MUST
     create a new entry to name a different Registry or to supply an
@@ -623,11 +624,9 @@ not a new Core HTTP endpoint.
 - Description: The tag or SHA-256 digest selecting a Registry snapshot root.
 - Constraints:
   - REQUIRED.
-  - MUST be an OCI tag or `sha256:` followed by 64 lowercase hexadecimal
-    digits, using [OCI Distribution][OCI Distribution] reference syntax.
-  - A tag MUST contain 1 to 128 ASCII characters. Its first character
-    MUST be alphanumeric or `_`. Subsequent characters MUST be
-    alphanumeric, `_`, `.`, or `-`.
+  - MUST be a tag under [OCI Distribution's manifest reference
+    syntax][OCI manifest reference], or `sha256:` followed by 64 lowercase
+    hexadecimal digits.
   - A tag is mutable. A resolver MUST pin the resolved root digest for
     the operation. The digest identifies exact published bytes.
   - MUST NOT replace a target XID or target Resource `versionid`.
@@ -659,16 +658,12 @@ advertise shell commands, SSH credentials, or arbitrary repository execution.
     or a complete 40-digit SHA-1 or 64-digit SHA-256 hexadecimal object ID.
   - Abbreviated object IDs, unqualified branch names such as `main`,
     `HEAD`, and revision expressions MUST NOT be used.
-  - Before traversal, the resolver MUST resolve either input form to one
-    commit, peeling annotated tags as specified by the
-    [Git binding](../../bindings/git.md#revision-and-object-selection).
-    If the selected reachable object cannot resolve to a commit, the resolver
-    MUST report `invalid_package`. The resolver instead reports
-    `not_found` for an unknown ref or unavailable initial commit
-    selection, as defined by the
-    [Git binding's error rules](../../bindings/git.md#errors-and-security).
-    The resolver MUST keep the resolved commit pinned for the complete
-    operation.
+  - The resolver MUST follow the Git binding's
+    [revision and object selection](../../bindings/git.md#revision-and-object-selection)
+    rules to select and pin a commit before traversal. The binding's
+    [error rules](../../bindings/git.md#errors-and-security) distinguish
+    confirmed initial absence, incomplete acquisition before pinning,
+    and an unreadable object required after pinning.
   - A Git object ID MUST NOT be substituted for an OCI content digest or
     an xRegistry Version ID.
 - Examples:
@@ -833,6 +828,16 @@ discovery does not grant authorization to write to it.
 
 ## 6. Discovery and Selection
 
+A Consumer that declares catalog resolution conformance MUST implement this
+selection procedure and conform to [shared Federation][Federation]. The
+Consumer MUST conform to each binding for which it declares support. It
+MUST preserve origin and revision context and report unsupported operations
+and failures explicitly. It need not implement every built-in binding.
+
+Read-only federation consumption does not prohibit independent,
+authorized catalog editing under Core. Such editing MUST NOT cause
+write-through to a target Registry.
+
 The catalog and the Registry it describes have separate identity and
 revision scopes. Selecting a catalog-description Version chooses
 advertisement metadata. Resolving a target XID happens only after a
@@ -884,52 +889,55 @@ Multiple matches yield `ambiguous`, not an arbitrary first entry.
 
 The Consumer MUST select an explicit catalog-description Version if the
 caller supplied one. Otherwise it MUST use the Core default Version.
-In document view, the Consumer obtains that Version through the entry's
-Meta entity and Versions collection. It MUST NOT merge advertisements
-from different description Versions.
+For a non-alias entry in document view, the Consumer obtains the selected
+description Version through the entry's Meta entity and Versions collection.
+For an alias entry, a document-view request for the Versions collection or
+a Version fails under [Section 3.3](#33-document-view). The Consumer MUST NOT
+substitute API view for that request. It MUST NOT merge advertisements from
+different description Versions.
 
 ### 6.2. Advertisement Selection
 
-Selection MUST use the following procedure:
+The Consumer, acting as the resolver, MUST follow this procedure:
 
-1. Validate any `registryuri` on the selected description Version. Read
-   the explicit `federationprofiles` array in its original order, treating
-   an absent array as empty. Validate common advertisement fields and
-   preserve unknown `binding` values as catalog data. Report
-   `invalid_package` if any advertisement declares `via` and the
-   selected description Version omits `registryuri`, even if the
+1. The Consumer validates any `registryuri` on the selected description
+   Version and reads that Version's explicit `federationprofiles` array
+   in original order. Only omission supplies an empty array by default.
+   The Consumer validates every advertisement's
+   [common fields](#51-common-fields) before filtering. It preserves unknown
+   `binding` values as catalog data. It reports `invalid_package` for an
+   invalid `federationprofiles` value or malformed common fields, including
+   a present `null` in `federationprofiles`, `priority`, or `parameters`.
+   It also reports `invalid_package` if any advertisement declares `via`
+   but the selected description Version omits `registryuri`, even if the
    advertisement would not be selected.
-2. If `xregurl` is present, validate it as an HTTP root. If explicit
-   `http` advertisements also exist, at least one decoded `endpoint`
-   string MUST match the decoded `xregurl` string exactly, without URI
-   normalization. Otherwise the entry is contradictory and resolution
-   MUST fail with `invalid_package`. Also report `invalid_package` if
-   any matching explicit HTTP advertisement declares `via`. This check
+2. The Consumer validates the selected description Version's `xregurl`,
+   if present, as an HTTP root. If explicit `http` advertisements also
+   exist, at least one decoded `endpoint` string MUST match the decoded
+   `xregurl` string exactly, without URI normalization. Otherwise the
+   Consumer MUST report `invalid_package`. It also reports `invalid_package`
+   if any matching explicit HTTP advertisement declares `via`. This check
    precedes filtering, so an implicit candidate cannot bypass the
    intermediary's access policy.
 3. A present `xregurl` contributes an implicit `http` candidate with that
    endpoint, priority `0`, and empty parameters, ordered after the explicit
    advertisements. Its selection defaults MUST NOT be inherited from a
    different explicit candidate.
-4. Apply the caller's choice, if any, such as a `binding` value or a specific
-   advertisement by original array position. If the caller explicitly
-   selects a specific advertisement and policy denies it, report
-   `policy_denied`.
-5. From the matching advertisements (all advertisements if the caller did
-   not narrow the choice), exclude `binding` values the Consumer does not
-   support. If none remain, report `unsupported_binding`. Apply access
-   policy to the supported candidates, including any `via`. If all are
-   denied, report `policy_denied`; otherwise continue with the permitted
-   candidates.
-   The Consumer MUST NOT contact a denied target.
-6. Order eligible candidates by ascending priority, treating an absent
-   value as `0`. Preserve original array order for equal priorities,
-   including the appended implicit candidate.
-7. Select the first candidate. Validate its binding parameters, establish
-   the target Registry context, and perform the shared federation
-   operation. The resolver MUST report `unsupported_operation` for an
-   unknown parameter in the selected built-in profile and MUST NOT retry
-   selection with that parameter removed.
+4. The Consumer applies the caller's choice, if any, such as a `binding`
+   value or an advertisement by original array position. If policy denies
+   an explicitly selected advertisement, the Consumer reports `policy_denied`.
+5. From the matching advertisements (all when the caller did not narrow
+   the choice), the Consumer excludes unsupported `binding` values. If
+   none remain, it reports `unsupported_binding`. It applies access policy
+   to the supported candidates, including any `via`. If policy denies them
+   all, it reports `policy_denied`; otherwise it continues with the
+   permitted candidates. The Consumer MUST NOT contact a denied target.
+6. The Consumer orders eligible candidates by ascending priority, treating
+   an omitted priority as `0`. It preserves original array order for equal
+   priorities, including the appended implicit candidate.
+7. The Consumer selects the first candidate and validates its
+   [binding parameters](#514-parameters) before establishing the target
+   Registry context or performing the shared Federation operation.
 
 Repeated advertisements are permitted. Exact duplicates do not create
 ambiguous Registry selection: the first equally ranked candidate wins.
@@ -965,15 +973,16 @@ revision separately from target entity IDs. It MUST NOT equate two target
 snapshots solely because their endpoint URLs, labels, or `registryid` values
 match.
 
-Under the [shared Federation read procedure][Federation read], the
-Consumer MUST obtain the model, check the supported Core and binding
-versions, and obtain or derive the enabled capabilities of the selected
-Registry view. Neither `registrytypes` nor a successful endpoint
-connection replaces those checks. If the available evidence shows that
-advertisements identify different logical Registries, the Consumer MUST
-report that inconsistency as a resolution failure rather than merge them.
-A missing or different identity fails the [identity check](#64-identity-check).
-This check does not require contacting unselected endpoints.
+The Consumer MUST apply the [shared Federation read procedure][Federation read]
+to the selected Registry. Neither `registrytypes` nor a successful endpoint
+connection replaces that procedure.
+
+If evidence that the Consumer already has for the selected description
+Version shows that its advertisements identify different logical
+Registries, the Consumer MUST report `integrity_error`. This rule applies
+even without an expected identity. It does not require the Consumer to
+contact an unselected endpoint. The Consumer separately applies the
+[expected-identity check](#64-identity-check) to the selected root.
 
 Once a candidate has been selected, the Consumer MUST NOT fall back to
 another candidate after a failure. A caller MAY initiate a new operation
@@ -983,16 +992,13 @@ mechanisms.
 
 ### 6.4. Identity Check
 
-When the selected description Version supplies `registryuri`, the resolver
-MUST use it as the expected identity under
-[Federation Read Operations](../../federation/spec.md#read-operations).
-After the binding establishes the target context and before resolving
-the requested XID or returning a result, the resolver MUST compare that
-expectation with the selected root's identity under
-[Federation Registry Identity](../../federation/spec.md#registry-identity).
-If a successful root read supplies no identity or a different valid one,
-the resolver MUST report `integrity_error` and MUST NOT try another
-advertisement. A root read failure retains its own outcome.
+The Consumer MUST reconcile the selected description Version's
+`registryuri` and any caller-supplied expectation under
+[Federation Read Operations][Federation read] before contacting the target.
+If an expected identity applies, the Consumer checks the selected
+Registry root under [Federation Registry Identity][Federation root identity]
+before resolving the requested XID or returning a result. The Consumer
+reports a root read failure as that failure, not as an identity mismatch.
 
 A match establishes that the selected context claims the described
 Registry. It does not authenticate the claim, establish equal state, or
@@ -1001,10 +1007,34 @@ replace binding checks such as
 policy MUST authorize the serving peer and configured route for the
 target Registry.
 
-If the description Version omits `registryuri`, the caller can still
-supply an expectation. When no expectation applies, the resolver does
-not compare identities. It reports a source identity in origin
-information only when the source reports one and policy permits disclosure.
+When no expectation applies, the Consumer does not compare the selected root
+against an expected value. This does not override the
+[known-conflict rule](#63-consistency-and-failure). The Consumer reports a
+source identity in origin information only when the source reports one and
+policy permits disclosure.
+
+### 6.5. Federation-Resolvable Entry
+
+A federation-resolvable entry MUST first satisfy the
+[base catalog requirements](#34-base-catalog-entries). The selected
+description Version MUST provide at least one valid advertisement for a
+binding supported by the Consumer, explicitly or through `xregurl`,
+with all parameters needed to identify the target. When applicable, the
+[HTTP consistency](#62-advertisement-selection) rules apply. If any
+advertisement declares `via`, the Version MUST supply `registryuri`.
+
+This classification depends on the Consumer's supported bindings, not on
+the access policy for a particular operation. An entry can be resolvable
+even when [selection](#62-advertisement-selection) reports `policy_denied`.
+It does not guarantee a successful selection or current endpoint
+availability. If the selected advertisement fails parameter validation,
+another valid advertisement does not make that operation succeed.
+A caller MAY start a new operation with an explicit alternative under
+[Section 6.3](#63-consistency-and-failure).
+
+A well-formed extension-only entry can be resolvable by an extension-aware
+Consumer and unsupported by another. A website-only entry is not
+federation-resolvable.
 
 ## 7. Descriptive Relationships
 
@@ -1099,8 +1129,13 @@ built-in profile. The
 distinguishes `unsupported_binding` from `policy_denied`. If the resolver
 cannot read the selected endpoint, it MUST report the applicable
 [Federation error][Errors] rather than return an empty Registry as success.
-The resolver reports `integrity_error` for an identity mismatch or an
-absent expected identity on an otherwise successful root read.
+The Consumer reports `integrity_error` for
+[known conflicting advertisements](#63-consistency-and-failure). Under the
+[expected-identity check](#64-identity-check), the Consumer reports this code
+for conflicting caller and catalog expectations or for a missing or different
+valid root identity when one is expected. Malformed root identity data and
+root read failures retain their distinct
+[Federation outcomes][Federation root identity].
 
 Normal dangling Core `xref` serialization is not a new federation error.
 A dangling descriptive relationship also does not invalidate its source
@@ -1137,59 +1172,7 @@ Consumers MUST NOT treat `registryuri`, `via`, or an identity match as
 authentication. Access through an intermediary requires authorization
 of the serving peer and route, not just a matching relayed value.
 
-## 10. Conformance
-
-### 10.1. Base Catalog
-
-A base catalog implementation MUST conform to Core 1.0-rc4, implement the
-authoritative domain model, and preserve this specification's hierarchy,
-metadata-only Resources, and Version semantics. It MUST accept conforming
-entries without labels, `registrytypes`, `authority`, `relationships`,
-`federationprofiles`, `xregurl`, `weburl`, or `registryuri`.
-
-When a domain attribute is supplied, its types and semantic constraints
-apply. Unknown `binding` values and relationship types MUST remain valid
-catalog data if their common fields are valid. A base catalog is not
-REQUIRED to implement any advertised transport or reachability check.
-
-A base entry MAY describe only a website, or have no endpoint at all.
-Failure to resolve such an entry MUST NOT retroactively invalidate its
-base catalog conformance.
-
-### 10.2. Federation-Resolvable Entry
-
-A federation-resolvable entry MUST first be a conforming base entry. In
-its selected description Version it MUST provide at least one valid
-advertisement for a binding supported by the Consumer, either explicitly
-or through `xregurl`, with all parameters needed to identify the target.
-The consistency constraint between `xregurl` and explicit HTTP
-advertisements MUST also hold when applicable.
-If any advertisement declares `via`, the selected description Version
-MUST supply `registryuri`.
-
-These requirements are relative to the Consumer's supported bindings and
-access policy. They do not guarantee that a given selection will succeed:
-if the advertisement selected by [Section 6.2](#62-advertisement-selection)
-fails parameter validation, another valid advertisement does not make that
-operation succeed. A caller MAY start a new operation with an explicit
-alternative as described in [Section 6.3](#63-consistency-and-failure). A
-well-formed extension-only entry can be resolvable by an extension-aware
-consumer and unsupported by another. Website-only data never satisfies
-this class. No conformance claim guarantees current endpoint availability.
-
-### 10.3. Catalog Consumer
-
-A catalog Consumer that declares resolution conformance MUST implement the
-selection procedure. It MUST preserve origin and revision distinctions. It
-MUST conform to [shared federation][Federation] and each binding for which it
-declares support. It MUST report unsupported operations and failures explicitly.
-It is not REQUIRED to implement every built-in binding.
-
-Read-only federation consumption does not prohibit independent,
-authorized catalog editing under Core. Such editing MUST NOT cause
-write-through to a target Registry.
-
-## 11. Semantic Validation
+## 10. Semantic Validation
 
 Implementations validate the following semantics in addition to any
 checks performed using the derived schemas:
@@ -1217,16 +1200,16 @@ Normative dependencies for this working draft are the repository's Core
 External references below provide the named URI and transport syntax.
 They do not imply that this domain is a published transport standard.
 
-- [xRegistry Core 1.0-rc4][Core]
-- [xRegistry Service Model 1.0-rc4][Model]
-- [xRegistry HTTP Binding 1.0-rc4][HTTP]
+- [xRegistry Core][Core]
+- [xRegistry Service Model][Model]
+- [xRegistry HTTP Binding][HTTP]
 - [xRegistry Federation working draft][Federation]
 - [OPC UA native binding working draft][OPC UA]
 - [RFC 2119][RFC2119]
 - [RFC 3986][RFC3986]
 - [RFC 8089: File URI Scheme][File URI]
 - [OCI Image Specification 1.1.1][OCI Image]
-- [OCI Distribution Specification 1.1.0][OCI Distribution]
+- [OCI Distribution Specification 1.1.1][OCI Distribution]
 
 The [hub root][Hub] and [observed hub model][Hub model] are informative
 deployment evidence.
@@ -1242,10 +1225,12 @@ deployment evidence.
 [Core alias doc]: ../../../core/spec.md#cannot_doc_xref
 [Core filter]: ../../../core/spec.md#filter-flag
 [Model attributes]: ../../../core/model.md#groupsstringresourcesstringattributes
+[Model hasdocument]: ../../../core/model.md#groupsstringresourcesstringhasdocument
 [Federation]: ../../federation/spec.md
 [Selectors]: ../../federation/spec.md#selectors
 [Errors]: ../../federation/spec.md#errors
 [Federation identity]: ../../federation/spec.md#identity-and-references
+[Federation root identity]: ../../federation/spec.md#registry-identity
 [Federation read]: ../../federation/spec.md#read-operations
 [OPC UA]: ../../bindings/opcua.md
 [OPC UA selection]: ../../bindings/opcua.md#101-advertisement-and-registry-selection
@@ -1254,6 +1239,7 @@ deployment evidence.
 [RFC3986]: https://www.rfc-editor.org/rfc/rfc3986
 [File URI]: https://www.rfc-editor.org/rfc/rfc8089
 [OCI Image]: https://github.com/opencontainers/image-spec/tree/v1.1.1
-[OCI Distribution]: https://github.com/opencontainers/distribution-spec/blob/v1.1.0/spec.md
+[OCI Distribution]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md
+[OCI manifest reference]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-manifests
 [Hub]: https://hub.xregistry.io/xreg/
 [Hub model]: https://hub.xregistry.io/xreg/model

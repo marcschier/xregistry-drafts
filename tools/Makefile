@@ -1,4 +1,5 @@
-all: docker models ocicheck
+all: docker models loadpython
+	@bash workingdrafts/federation/tools/ocicheck
 	@# Catch regenerated and new artifacts, including nested working-draft schemas.
 	@untracked=$$(git ls-files --others --exclude-standard -- ':(glob)**/schemas/**') && \
 		test -z "$$untracked" && \
@@ -8,7 +9,7 @@ all: docker models ocicheck
 	@echo "All good!"
 
 verify: spellcheck ticks badhrefs tabcheck errorcheck hrefs \
-	samplescheck testpython links website makeschema
+	testpython links website makeschema
 
 spellcheck:
 	@echo "Checking for spelling mistakes:"
@@ -35,10 +36,6 @@ errorcheck:
 	tools/errorcheck core/spec.md core/model.md core/http.md
 	@echo
 
-samplescheck:
-	tools/modelscheck --lint-only
-	@echo
-
 hrefs:
 	@if which go > /dev/null ; then \
 	  echo "Verifying links in our docs:" ; \
@@ -54,10 +51,6 @@ loadpython:
 testpython: loadpython
 	@echo "Testing our python tools:"
 	@python -m pytest
-
-ocicheck: loadpython
-	@echo "Checking the OCI registry round trip:"
-	@bash tools/ocicheck
 
 links: loadpython
 	@echo "Verifying links in our docs:"

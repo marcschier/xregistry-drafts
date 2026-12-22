@@ -120,12 +120,37 @@ def root_read():
     return next(packet for packet in packets if packet.get("topic") == "registries/supplier/read/")
 
 
-def request_arguments(payload, properties):
-    """Check the content properties before decoding the example payload."""
+def request_arguments(payload, properties, user_properties):
+    """Check the admitted example PUBLISH and its top-level request shape."""
+    versions = [value for name, value in user_properties if name == "__protVer"]
     expected = {"contenttype": "application/json", "payloadformatindicator": 1} if payload else {}
+    if (
+        properties.keys() != expected.keys()
+        or len(versions) != 1
+        or any(name in {"__stat", "xregtxid"} for name, _ in user_properties)
+    ):
+        return 400, None
+    if versions[0] != "1.0":
+        return 505, None
     if properties != expected:
-        raise ValueError("Invalid content properties in request envelope")
-    return json.loads(payload.decode("utf-8")) if payload else {}
+        return 415, None
+
+    class ObjectPairs(list):
+        pass
+
+    try:
+        pairs = (
+            json.loads(payload.decode("utf-8"), object_pairs_hook=ObjectPairs)
+            if payload else ObjectPairs()
+        )
+    except (UnicodeError, json.JSONDecodeError):
+        return 400, None
+    if not isinstance(pairs, ObjectPairs):
+        return 200, {"error": {"code": "bad_request"}}
+    arguments = dict(pairs)
+    if len(arguments) != len(pairs) or {"operation", "target"} & arguments.keys():
+        return 200, {"error": {"code": "bad_request"}}
+    return 200, arguments
 
 
 def test_published_empty_root_read_matches_json_empty_object(root_read):
@@ -134,9 +159,12 @@ def test_published_empty_root_read_matches_json_empty_object(root_read):
     properties = {
         name: root[name] for name in ("contenttype", "payloadformatindicator") if name in root
     }
-    assert request_arguments(root["payload"].encode("utf-8"), properties) == request_arguments(
+    assert request_arguments(
+        root["payload"].encode("utf-8"), properties, root["userproperties"],
+    ) == request_arguments(
         b"{}", {"contenttype": "application/json", "payloadformatindicator": 1},
-    ) == {}
+        [["__protVer", "1.0"]],
+    ) == (200, {})
     assert root["userproperties"] == [["__protVer", "1.0"]]
 
 
@@ -146,5 +174,26 @@ def test_published_empty_root_read_matches_json_empty_object(root_read):
     {"contenttype": "application/json", "payloadformatindicator": 1},
 ])
 def test_empty_request_with_content_properties_fails_envelope_validation(properties):
-    with pytest.raises(ValueError, match="Invalid content properties in request envelope"):
-        request_arguments(b"", properties)
+    assert request_arguments(b"", properties, [["__protVer", "1.0"]]) == (400, None)
+
+
+@pytest.mark.parametrize(("versions", "expected"), [
+    ([], 400),
+    ([["__protVer", "1.0"], ["__protVer", "2.0"]], 400),
+    ([["__protVer", "2.0"]], 505),
+    ([["__protVer", "1.0"]], 415),
+    ([["__protVer", "2.0"], ["xregtxid", "forbidden"]], 400),
+])
+def test_mqtt_structural_errors_precede_version_and_content_values(versions, expected):
+    properties = {"contenttype": "text/plain", "payloadformatindicator": 1}
+    assert request_arguments(b"{}", properties, versions) == (expected, None)
+
+
+@pytest.mark.parametrize(("payload", "expected"), [
+    (b"{", (400, None)),
+    (b"[]", (200, {"error": {"code": "bad_request"}})),
+    (b'{"body": {}, "body": {}}', (200, {"error": {"code": "bad_request"}})),
+])
+def test_mqtt_decode_error_differs_from_decoded_request_shape(payload, expected):
+    properties = {"contenttype": "application/json", "payloadformatindicator": 1}
+    assert request_arguments(payload, properties, [["__protVer", "1.0"]]) == expected

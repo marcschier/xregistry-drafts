@@ -98,11 +98,10 @@ The checker applies these floor rules:
 
 - With one type link, the checker uses the greater of its explicit floor and
   `version.model` when both are present.
-- With several type links and `version.model`, every link needs an
-  explicit floor. Otherwise, the checker returns `ambiguous-floor`.
-  Each link uses the greater of its floor and `version.model`.
-- Without `version.model`, the checker uses each type link's own floor, if
-  present.
+- With more than one type link, the checker returns `invalid-type-link`
+  before evaluating floors. Raw replay does not validate the referring TD.
+- Without `version.model`, the checker uses the sole type link's own floor,
+  if present.
 
 TD-to-TD references do not inherit an implicit floor.
 
@@ -122,9 +121,10 @@ containing `versionid`.
 A TD floor `X.Y.Z` sets the upper limit to `(X+1).0.0`, exclusive. Candidates
 at or above that major, including prereleases, are out of range. An unfloored
 TD reference can cross majors. If a sticky default falls outside the range,
-the checker returns `unsatisfied`. Each fixture's `registry` array contains
-at most one Resource per `wotid`. Resolve any matches across registries and
-Groups before building the fixture.
+the checker returns `unsatisfied`. The checker compares `wotid` exactly
+within the fixture's authorized `registry` scope. It reports
+`ambiguous-resource` if more than one Resource matches, before processing
+a pin or a floor.
 
 A successful resolution returns the portable fields `wotid`, `versionid`
 and `contentdigest`. The production resolver also returns `origin`, which
@@ -146,11 +146,14 @@ metadata, so cases can check the domain errors.
 An error expectation uses `{ "error": "<name>" }`. The name is one of:
 
 - `not-found`
+- `ambiguous-resource`
+- `invalid-pin`
 - `pin-mismatch`
 - `unsatisfied`
-- `ambiguous-floor`
+- `invalid-type-link`
 - `invalid-floor`
 - `version-mismatch`
+- `version-exhausted`
 - `invalid-version`
 
 For a non-local reference, a caller pin overrides normal selection as
@@ -197,9 +200,9 @@ Without a sticky default, the highest eligible SemVer wins. Generated
 | ID | Behavior |
 | --- | --- |
 | `013-implicit-type-floor` | A single type link inherits the TD's model floor. |
-| `015-multiple-types-partly-specified` | An omitted floor on another link causes ambiguity. |
+| `015-multiple-types-partly-specified` | A second type link fails TD cardinality before floor evaluation. |
 | `043-single-type-greater-floor-sticky` | Reject a sticky choice below the greater of the explicit and implicit floors. |
-| `046-multiple-types-greater-model-floor` | The model floor raises every explicit link floor. |
+| `046-single-type-greater-model-floor` | The model floor can raise the sole link's explicit floor. |
 
 ### TD ranges
 
@@ -234,10 +237,10 @@ Without a sticky default, the highest eligible SemVer wins. Generated
 
 ## Maintenance and limits
 
-Keep inputs and expected outcomes explicit when editing the collection.
+Each case records its inputs and expected outcomes explicitly.
 Expected results MUST come from the specification, not from the resolver
 being checked. Run the standalone checker and pytest after a change.
-Keep `schema.json` and `vectors.json` in UTF-8 with LF, a final newline,
+`schema.json` and `vectors.json` use UTF-8 with LF, a final newline,
 and two-space indentation. These are repository formatting conventions,
 not checker assertions.
 

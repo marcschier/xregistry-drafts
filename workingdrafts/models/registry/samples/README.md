@@ -199,10 +199,9 @@ of its `versions` collection or a specific Version MUST produce Core
 `cannot_doc_xref`, not transitive traversal. These requirements are
 explicit in the [domain document-view rules](../spec.md#33-document-view).
 
-Test whether selection reports incomplete pagination instead of a unique
-match, distinguishes `unsupported_binding` from `policy_denied`,
-never contacts an endpoint denied by policy, and does not retry another
-binding after the selected advertisement fails. See
+The checks cover incomplete pagination rather than a unique match,
+the distinction between `unsupported_binding` and `policy_denied`,
+denied endpoint access, and failure without retrying another binding. See
 [Consistency and Failure](../spec.md#63-consistency-and-failure).
 Catalog-schema validation alone cannot establish these operational properties.
 
@@ -216,9 +215,10 @@ Failures expose a `FederationError.code` and a message.
 
 To select an advertisement in these document-view samples:
 
-1. Set `description = select_version(resource, versionid=None)`.
-2. Call `select_profile(description, supported, binding=None)`.
-   The `binding` argument is keyword-only.
+1. `description = select_version(resource, versionid=None)` selects the
+   description Version.
+2. `select_profile(description, supported, binding=None)` selects a
+   profile. The `binding` argument is keyword-only.
 
 Profile attributes are not duplicated on the Resource. For a label lookup
 over one Category, collect the selected description Version of each entry
@@ -242,7 +242,7 @@ The helpers do not copy snapshots or implement transports.
 ## Validation Boundaries
 
 See [schema generation and limitations](../schemas/README.md).
-Validate the model, Core document-view structure and the
-[domain's semantic rules](../spec.md) separately. Acceptance by a generated
+The model, Core document-view structure and
+[domain's semantic rules](../spec.md) need separate checks. Acceptance by a generated
 schema does not prove conformance, and generator omissions do not justify
 removing mandatory Core fields from the documents.

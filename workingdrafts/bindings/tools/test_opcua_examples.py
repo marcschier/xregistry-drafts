@@ -459,6 +459,29 @@ def test_opcua_read_sequence_vectors_execute_services(case):
     assert case["input"] == before
 
 
+@pytest.mark.parametrize(
+    ("version", "compatible"), [("1.0.7-RC4", True), ("1.0.7-rc3", False)]
+)
+def test_opcua_core_compatibility_ignores_patch_but_not_suffix(version, compatible):
+    sequence = copy.deepcopy(SEQ["metadata-only-catalog"]["input"]["sequence"])
+    sequence.pop("specversion")
+    sequence["events"][0]["values"]["SpecVersion"] = {"status": "Good", "value": version}
+    if not compatible:
+        with pytest.raises(FederationError) as error:
+            ua.interpret_read_sequence(sequence)
+        assert error.value.code == "unsupported_version"
+    else:
+        assert ua.interpret_read_sequence(sequence)["values"]["SpecVersion"] == version
+
+
+def test_opcua_inadequate_channel_mode_is_not_transport_unavailability():
+    sequence = copy.deepcopy(SEQ["metadata-only-catalog"]["input"]["sequence"])
+    sequence["events"][0]["status"] = "Bad_SecurityModeInsufficient"
+    with pytest.raises(FederationError) as error:
+        ua.interpret_read_sequence(sequence)
+    assert error.value.code == "policy_denied"
+
+
 def test_opcua_filetransfer_failure_preserves_primary_error_and_cleanup():
     sequence = copy.deepcopy(SEQ["explicit-v2-binary"]["input"]["sequence"])
     events = sequence["events"]

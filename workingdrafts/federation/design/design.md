@@ -1027,9 +1027,10 @@ substitutes for an authorized, successful commit.
 
 A first implementation can support one role and one binding. Supporting a
 resolver, a snapshot producer, or a deployment receiver doesn't imply
-support for the other roles. The
-[conformance section](../spec.md#conformance) defines the requirements for
-each role. The examples below check different parts of those requirements.
+support for the other roles. The specification defines their requirements
+under [Read Operations](../spec.md#read-operations),
+[Snapshots and Completeness](../spec.md#snapshots-and-completeness), and
+[Downstream Deployment](../spec.md#downstream-deployment).
 
 | Layer | Useful conformance case |
 | --- | --- |

@@ -1273,8 +1273,14 @@ class FixtureLayout:
         return record, manifest, record["entity"]["xid"]
 
     @staticmethod
-    def _pointer(path: str) -> str:
-        return "#" + path
+    def _document_view_entity(record: dict, pointer: str) -> dict:
+        entity = copy.deepcopy(record["entity"])
+        entity.pop("documenturl", None)
+        if record["kind"] == "version":
+            entity.pop("formatvalidatedreason", None)
+            entity.pop("compatibilityvalidatedreason", None)
+        entity["self"] = "#" + pointer
+        return entity
 
     def _metadata(self, descriptor: dict, kind: str, xid: str, pointer: str = "") -> dict:
         xid = canonical_xid(xid)
@@ -1282,25 +1288,19 @@ class FixtureLayout:
             resource_xid = xid.rsplit("/versions/", 1)[0]
             node, _, meta = self._resource_state(resource_xid)
             record, _, _ = self._version(resource_xid, node, meta, xid_parts(xid)[-1])
-            result = copy.deepcopy(record["entity"])
-            result["self"] = self._pointer(pointer)
-            return result
+            return self._document_view_entity(record, pointer)
         node = self._entity_node(descriptor, kind, xid)
         record, _ = self._record(node["manifests"][0], kind, xid)
-        result = copy.deepcopy(record["entity"])
-        result["self"] = self._pointer(pointer)
+        result = self._document_view_entity(record, pointer)
         alias = False
         if kind == "resource":
             meta, _ = self._record(node["manifests"][1], "meta", xid + "/meta")
-            result["meta"] = copy.deepcopy(meta["entity"])
-            result["meta"]["self"] = self._pointer(pointer + "/meta")
-            result["metaurl"] = self._pointer(pointer + "/meta")
+            result["meta"] = self._document_view_entity(meta, pointer + "/meta")
+            result["metaurl"] = "#" + pointer + "/meta"
             alias = "xref" in meta["entity"]
             if not alias:
                 version_key = meta["entity"]["defaultversionid"].replace("~", "~0")
-                result["meta"]["defaultversionurl"] = self._pointer(
-                    pointer + "/versions/" + version_key
-                )
+                result["meta"]["defaultversionurl"] = "#" + pointer + "/versions/" + version_key
         _, model = self._context()
         collection_edges = list(self._entries(node["manifests"][-1], "collections", xid))
         expected = model.collections(kind, xid, alias=alias)
@@ -1318,7 +1318,7 @@ class FixtureLayout:
                 items[key] = self._metadata(edge, child_kind, child_xid, pointer + "/" + name + "/" + escaped)
             result[name] = items
             result[name + "count"] = len(items)
-            result[name + "url"] = self._pointer(pointer + "/" + name)
+            result[name + "url"] = "#" + pointer + "/" + name
         if kind == "resource" and not alias:
             if result["meta"]["defaultversionid"] not in result["versions"]:
                 _fail("invalid_package", "Default Version does not exist")

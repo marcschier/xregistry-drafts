@@ -296,7 +296,7 @@
     }
   },
   "015-multiple-types-partly-specified": {
-    "description": "Any missing type-link floor with document version.model is ambiguous, even for a specified target.",
+    "description": "A TD with multiple type links fails cardinality validation before deriving individual floors.",
     "registry": [
       {
         "wotid": "urn:example:pump:v1",
@@ -336,7 +336,7 @@
       ]
     },
     "expect": {
-      "error": "ambiguous-floor"
+      "error": "invalid-type-link"
     }
   },
   "017-deprecated-successor": {
@@ -621,8 +621,8 @@
       "error": "unsatisfied"
     }
   },
-  "046-multiple-types-greater-model-floor": {
-    "description": "With several fully specified links version.model raises each link's explicit floor.",
+  "046-single-type-greater-model-floor": {
+    "description": "For one type link, version.model can raise the explicit floor.",
     "registry": [
       {
         "wotid": "urn:example:pump:v1",
@@ -654,10 +654,6 @@
         {
           "target": "urn:example:pump:v1",
           "minVersion": "1.0.0"
-        },
-        {
-          "target": "urn:example:device:v1",
-          "minVersion": "1.0.0"
         }
       ],
       "version.model": "1.2.0"
@@ -667,7 +663,7 @@
     }
   },
   "049-pin-bypasses-type-floor-derivation": {
-    "description": "A version pin bypasses multi-link floor ambiguity and invalid implicit floor syntax.",
+    "description": "A raw version pin does not validate the referring TD's type links or implicit floor.",
     "registry": [
       {
         "wotid": "urn:example:pump:v1",

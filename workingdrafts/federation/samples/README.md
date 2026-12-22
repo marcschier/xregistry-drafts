@@ -2,7 +2,7 @@
 
 <!-- words: dockerfile exampleformat jsonschema opc oras powershell py pytest -->
 <!-- words: opcua reparse resolvedmodelsource symlink ua walkthrough workingdrafts wot -->
-<!-- words: emptygroups -->
+<!-- words: emptygroups ocicheck -->
 
 The federation and binding examples share the Registry content in
 [`examples.json`](examples.json). The
@@ -24,9 +24,9 @@ See the [Federation specification](../spec.md) for the read contract.
 
 ## Generating and Reading Examples
 
-Select a named example to generate a File mapping, a local Git repository,
-or a native OCI artifact. Each example supports all three formats. A name
-selects example content, not a Registry ID or revision pin.
+A named example supplies content for a File mapping, local Git repository,
+or native OCI artifact. Each example supports all three formats. The name
+does not identify a Registry or pin a revision.
 
 | Example | Content |
 | --- | --- |
@@ -37,25 +37,25 @@ selects example content, not a Registry ID or revision pin.
 | `first` | The Registry used in the HTTP and OPC UA examples, with default `v1`, explicit Versions, and metadata-only catalog entries. |
 | `second` | An independent Registry with a colliding asset XID and different bytes. |
 
-When assembling the mapping walkthrough by hand, leave the existing
-document unchanged and add the inline `registry.json`. To assemble the mixed
-layout, replace the inline `versions` reference with the external reference
-and save the corresponding index in `registry-metadata/versions.json`.
-Save each file as UTF-8 with LF line endings and one final newline.
-Preserve the whitespace in the JSON listings to reproduce the documented
-bytes. If you edit the document, recalculate its size and digest in the
-Version descriptor.
+In the hand-assembled walkthrough, the existing document stays unchanged
+and the inline `registry.json` is added. In the mixed layout, an external
+reference replaces the inline `versions` reference, and its index is
+stored in `registry-metadata/versions.json`. The documented bytes use
+UTF-8, LF line endings, one final newline, and the whitespace shown in
+the JSON listings. If the document changes, the Version descriptor needs
+its new size and digest.
 
-Run commands from the repository root with Python 3.10 or later and
+The commands run from the repository root with Python 3.10 or later and
 `jsonschema` from [tools/requirements.txt](../../../tools/requirements.txt).
 Git is needed for Git output. ORAS 1.3.0 is needed only for explicit OCI
-copying or publication. Validate all named examples without writing output:
+copying or publication. The following command validates all named
+examples without writing output:
 
 ```console
 python -B -m workingdrafts.federation.tools.generate_examples validate
 ```
 
-Use a new or empty output directory outside the checkout. The generator
+The output directory needs to be new or empty and outside the checkout. The generator
 rejects nonempty destinations, filesystem roots, and symlink or reparse
 escapes rather than overwriting an existing project.
 
@@ -84,7 +84,7 @@ File and Git store records and indexes separately by default. Use `--inline`
 to embed them in `registry.json`. The `walkthrough` example always uses its
 inline project layout. OCI does not accept `--inline`.
 
-Read the generated outputs with the binding helpers:
+The binding helpers read the generated outputs:
 
 ```powershell
 python -B -m workingdrafts.bindings.tools.mapping_examples entity D:\temp\xregistry-file /documents/main/assets/widget/versions/v1
@@ -92,7 +92,7 @@ python -B -m workingdrafts.bindings.tools.mapping_examples document --git-dir D:
 python -B -m workingdrafts.bindings.tools.oci_examples lookup D:\temp\xregistry-oci /dirs/main/files/sample/versions/v2 --reference offline --operation document
 ```
 
-Use the corresponding output paths on Linux. The readers distinguish
+On Linux, the commands take the corresponding output paths. The readers distinguish
 metadata from document operations. A Git commit or OCI digest does not
 replace a Core Version ID. See the
 [File](../../bindings/file.md#motivation-and-example),
@@ -108,6 +108,11 @@ existing layout, use [`oras cp`](https://oras.land/docs/commands/oras_cp/)
 with `--from-oci-layout`. To retrieve the published graph, select it by
 its root digest and use `--to-oci-layout`. No Dockerfile or
 container-image tar wrapper is involved.
+
+With the Python test dependencies and Docker available, run
+`bash workingdrafts/federation/tools/ocicheck` from the repository root.
+It runs the OCI binding tests and the live round trip against a temporary
+Registry using ORAS 1.3.0. The default Make target runs the same check.
 
 ### OCI Example Inventory and Pins
 
@@ -165,7 +170,8 @@ document. This is example input, not an interchange format. See the
 
 ### Offline Checks
 
-Run the binding, Federation, and WoT example tests from the repository root:
+This command runs the binding, Federation, and WoT example tests from the
+repository root:
 
 ```console
 python -B -m pytest workingdrafts/bindings/tools workingdrafts/federation/tools workingdrafts/models/wot/tests -q

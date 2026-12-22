@@ -4,7 +4,7 @@
 <!-- words: deepcopy hashlib hexdigest pathlib publicationerror viewversion walkthrough -->
 <!-- words: opcua ua versiondocuments -->
 
-Use these examples to check the domain-independent
+These examples check the domain-independent
 [publication contract](../spec.md) without network I/O. The authored
 [Registry export](registry.json) and [document](intro.txt) are synthetic.
 The generated manifest binds their exact bytes. `channel.json` selects that
@@ -48,7 +48,7 @@ JSON examples in the specification:
 python workingdrafts/publication/tools/build_samples.py
 ```
 
-Run checks from the repository root:
+The following checks run from the repository root:
 
 ```console
 python -B -m pytest workingdrafts/publication/tools -q
@@ -92,7 +92,7 @@ byte-bundle replay, not a network binding, Git or OCI native projection.
 
 ## Promotion, Rollback and an Already-Open Reader
 
-Run the following Python walkthrough from the repository root with Python
+The following walkthrough runs from the repository root with Python
 3.10 or later and the `jsonschema` dependency in
 [the repository requirements](../../../tools/requirements.txt).
 It creates a second manifest with

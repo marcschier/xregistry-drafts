@@ -1,10 +1,13 @@
 """Offline contract examples, not a Core server or durable publication store."""
 
 from copy import deepcopy
+import errno
 import hashlib
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PureWindowsPath
 import re
+import stat
 
 import jsonschema
 
@@ -254,16 +257,17 @@ def open_package(directory, *, max_bytes=16 * 1024 * 1024, max_objects=100000):
     if len(package["objects"]) > max_objects:
         raise PublicationError("limit_exceeded", "Package exceeds object limit")
     documents = VersionDocuments()
+    host_paths = {}
     remaining = max_bytes
     for entry in package["objects"]:
         reference, relative = entry["reference"], entry["path"]
         if reference_key(reference) in documents.objects:
             raise PublicationError("invalid_package", "Duplicate Version reference")
-        path = (directory / relative).resolve()
-        if not path.is_relative_to(directory):
-            raise PublicationError("invalid_package", "package path escapes root")
-        if not path.is_file():
-            raise PublicationError("unavailable", relative)
+        path, info = _checked_bundle_path(directory, relative)
+        key = (relative.casefold(), info.st_dev, info.st_ino)
+        previous = host_paths.setdefault(key, relative)
+        if previous != relative:
+            raise PublicationError("invalid_package", f"Ambiguous package paths: {previous}, {relative}")
         with path.open("rb") as stream:
             raw = stream.read(remaining + 1)
         remaining -= len(raw)
@@ -271,6 +275,31 @@ def open_package(directory, *, max_bytes=16 * 1024 * 1024, max_objects=100000):
             raise PublicationError("limit_exceeded", relative)
         documents.put(reference, raw)
     return open_context(package["context"], documents.read)
+
+
+def _checked_bundle_path(directory, relative):
+    if os.name == "nt":
+        is_reserved = getattr(
+            os.path, "isreserved", lambda part: PureWindowsPath(part).is_reserved(),
+        )
+        if any(is_reserved(part) for part in relative.split("/")):
+            raise PublicationError("unsupported_operation", relative)
+    try:
+        path = (directory / relative).resolve()
+        if not path.is_relative_to(directory):
+            raise PublicationError("invalid_package", "package path escapes root")
+        info = path.stat()
+    except (FileNotFoundError, NotADirectoryError) as error:
+        raise PublicationError("unavailable", relative) from error
+    except OSError as error:
+        if error.errno == errno.ENAMETOOLONG or getattr(error, "winerror", None) in (123, 206):
+            raise PublicationError("unsupported_operation", relative) from error
+        if error.errno in (errno.EACCES, errno.EPERM):
+            raise PublicationError("policy_denied", relative) from error
+        raise PublicationError("unavailable", relative) from error
+    if not stat.S_ISREG(info.st_mode):
+        raise PublicationError("unavailable", relative)
+    return path, info
 
 
 class Channels:
@@ -285,16 +314,18 @@ class Channels:
             raise PublicationError("conflict", "channel identity already used")
         manifest = check_snapshot(head, read_document)
         if manifest["scope"] != scope:
-            raise PublicationError("inconsistent_snapshot", "scope")
+            raise PublicationError("invalid_attribute", "head: manifest scope differs")
         self.records[identifier] = {"scope": scope, "head": deepcopy(head), "epoch": 1}
 
     def move(self, identifier, epoch, head, read_document):
         record = self.records[identifier]
+        if epoch is None:
+            raise PublicationError("invalid_attribute", "epoch: expected Meta epoch is required")
         if record["epoch"] != epoch:
             raise PublicationError("mismatched_epoch", identifier)
         manifest = check_snapshot(head, read_document)
         if record["scope"] != manifest["scope"]:
-            raise PublicationError("inconsistent_snapshot", "scope")
+            raise PublicationError("invalid_attribute", "head: manifest scope differs")
         self.records[identifier] = {
             "scope": record["scope"], "head": deepcopy(head), "epoch": epoch + 1,
         }

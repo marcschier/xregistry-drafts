@@ -47,6 +47,16 @@ class Stage:
     data: bytearray = field(default_factory=bytearray)
 
 
+@dataclass(frozen=True)
+class Token:
+    state: tuple[int, str, str, int]
+    expires: int
+
+    @property
+    def mode(self):
+        return self.state[2]
+
+
 class ExampleReceiver:
     """Atomic transitions are single steps here; no transport or persistence."""
 
@@ -73,13 +83,16 @@ class ExampleReceiver:
         if any(other not in self.managed for other in self.versions):
             reject("policy_denied")
 
-    def inspect(self, target):
+    def target_state(self, target):
         self.authorize(target)
         mode = "replace" if target in self.versions else "create"
         return (self.grant, target, mode, self.generation)
 
+    def inspect(self, target):
+        return Token(self.target_state(target), self.clock + 2)
+
     def begin(self, target, mode, descriptor):
-        if self.inspect(target)[2] != mode:
+        if self.target_state(target)[2] != mode:
             reject("conflict")
         if (descriptor is not None) != self.hasdocument:
             reject("validation_error")
@@ -141,7 +154,11 @@ class ExampleReceiver:
 
     def commit(self, stage_id, expected, metadata=None):
         stage = self.live(stage_id)
-        if expected != self.inspect(stage.target) or expected[2] != stage.mode:
+        if (
+            expected.expires <= self.clock
+            or expected.state != self.target_state(stage.target)
+            or expected.mode != stage.mode
+        ):
             reject("stale_precondition")
         if stage.descriptor is not None and describe(stage.data) != stage.descriptor:
             self._reject_commit(stage_id, "integrity_error")
@@ -161,7 +178,7 @@ class ExampleReceiver:
 
     def write(self, target, data, **metadata):
         token = self.inspect(target)
-        stage = self.begin(target, token[2], describe(data) if data is not None else None)
+        stage = self.begin(target, token.mode, describe(data) if data is not None else None)
         for offset in range(0, len(data or b""), 2):
             self.append(stage, offset, data[offset:offset + 2])
         return self.commit(stage, token, metadata)
@@ -241,6 +258,24 @@ def test_replacement_guard_covers_absence_and_same_xid_recreation():
     with pytest.raises(FederationError, match="stale_precondition"):
         receiver.commit(stage, stale)
     assert receiver.versions[V1] == (b"", {})
+
+
+def test_token_expiry_preserves_live_stage_and_repeat_begin_does_not_extend_it():
+    receiver = ExampleReceiver()
+    descriptor = describe(b"")
+    stage = receiver.begin(V1, "create", descriptor)
+    token = receiver.inspect(V1)
+
+    receiver.clock = 2
+    with pytest.raises(FederationError, match="stale_precondition"):
+        receiver.commit(stage, token)
+    assert V1 not in receiver.versions
+    assert receiver.begin(V1, "create", descriptor) == stage
+
+    receiver.clock = 5
+    with pytest.raises(FederationError, match="stage_unavailable"):
+        receiver.commit(stage, token)
+    assert receiver.begin(V1, "create", descriptor) != stage
 
 
 @pytest.mark.parametrize("retain", [True, False], ids=["retain-stage", "end-stage"])

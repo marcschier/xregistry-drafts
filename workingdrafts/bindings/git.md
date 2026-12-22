@@ -25,15 +25,13 @@ xRegistry specification.
 - [Read Operations](#read-operations)
 - [Unsupported Indirections](#unsupported-indirections)
 - [Errors and Security](#errors-and-security)
-- [Conformance](#conformance)
 - [References](#references)
 
 ## Scope and Conventions
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
-"SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
-document are to be interpreted as described in
-[RFC2119](https://www.rfc-editor.org/rfc/rfc2119).
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
+"SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
+interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 This binding implements the read contract of
 [federation](../federation/spec.md#read-operations), using
@@ -123,26 +121,29 @@ never by embedded metadata credentials.
 
 ## Revision and Object Selection
 
+A producer MUST publish a complete document-tree mapping at the advertised
+path in one commit.
+
 The resolver MUST establish one repository context using the selected HTTPS
 endpoint and the caller's access policy. It can fetch into an isolated
 object store, but MUST NOT create or execute a working tree. Any acquisition
 MUST be explicit, bounded, and complete for the requested operation.
 
-The resolver MUST resolve `revision` once. Lightweight tags and branches
-select their referenced object. The resolver MUST peel annotated tags to a
-commit. If the selected reachable object is neither a commit nor an
-annotated tag that resolves to one, the resolver MUST report
-`invalid_package`. See [Errors and Security](#errors-and-security) for an
-unknown ref or unavailable initial commit.
+The resolver MUST resolve the selected advertisement's `parameters.revision`
+once under [Git's revision rules][git-revisions]. Lightweight tags and
+branches select their referenced object. The resolver MUST peel annotated
+tags. If the selected object or the final object after peeling is present
+but is not a commit, the resolver MUST report `invalid_package`.
+[Errors and Security](#errors-and-security) distinguishes absence from
+failed acquisition.
 
 The resolver MUST record the resulting complete commit OID and retain that
-pin for the entire operation, including model, label and document reads
-made as part of it. To select the same state in another operation, supply
-the pinned commit ID rather than relying on the original ref.
-If the original ref moves, that movement MUST NOT change the pin or trigger
-a second resolution.
-Consumers MUST NOT substitute a currently reachable or newer commit when
-the selected commit is inaccessible.
+pin for the entire operation, including model, label and document reads.
+A caller selects the same state in a later operation by supplying the
+pinned commit object ID as `parameters.revision`. If the ref moves, the
+resolver MUST retain the original pin and MUST NOT resolve the ref again.
+The resolver MUST NOT substitute another commit if the selected commit
+becomes inaccessible.
 
 For example, let `A` and `B` denote different complete commit OIDs
 (symbolic placeholders, not valid command arguments):
@@ -184,7 +185,9 @@ path, requested revision and resolved commit. These values neither become
 
 ## Read Operations
 
-All logical reads follow the shared format's rules for
+The native resolver MUST implement the
+[common read operations](../federation/spec.md#read-operations). Logical
+reads follow the shared format's rules for
 [exact indexes and records](mapping.md#record-and-index-documents), model,
 capabilities and documents. Registry, Group, Resource, Meta and Version
 metadata use its
@@ -206,30 +209,32 @@ Resource Version, whose choice follows
 [Core default selection](../../core/spec.md#default-version-of-a-resource).
 
 Both linked and offline-complete snapshots MUST contain every internal graph
-object in the selected commit. Linked external document locators require a
-separate caller-authorized retrieval, not an implicit Git fetch. Relative
-domain links use the format's explicit document base, not the repository URL.
+object in the selected commit. An offline-complete snapshot also contains
+all declared document bytes locally. Linked external document locators
+require a separate caller-authorized retrieval, not an implicit Git fetch.
+Relative domain links use the format's explicit base, not the repository URL.
 Core [`xref`](../../core/spec.md#cross-referencing-resources) resolves only
 inside this captured Registry and is one-hop.
 
 ## Unsupported Indirections
 
-When encountered on the selected root or traversed internal graph:
+The resolver applies these rules to objects on the selected root path
+and the internal graph it traverses:
 
 | Git object or indirection | REQUIRED outcome |
 | --- | --- |
-| Mode `120000`, a symbolic link | `policy_denied`. Do not follow or treat its target string as metadata. |
-| Mode `160000`, a submodule gitlink | `unsupported_operation`. No submodule initialization or fetch. |
-| Git LFS signature in a blob (see below) | `unsupported_operation`. No smudge or network content substitution. |
-| A tree entry exists but its pinned object is unavailable | `inconsistent_snapshot`. No implicit lazy fetch or ref re-resolution. |
+| Mode `120000`, a symbolic link | `policy_denied`. The resolver MUST NOT follow the link or treat its target string as metadata. |
+| Mode `160000`, a submodule gitlink | `unsupported_operation`. The resolver MUST NOT initialize or fetch the submodule. |
+| Git LFS signature in a blob (see below) | `unsupported_operation`. The resolver MUST NOT substitute content through a filter or network retrieval. |
+| A tree entry exists but its pinned object is unavailable | `inconsistent_snapshot`. The resolver MUST NOT fetch the object implicitly or resolve the ref again. |
 | Wrong tree/blob type or malformed tree entry | `invalid_package`. |
 
-In this binding, a blob starting with the Git LFS v1 signature line
-`version https://git-lfs.github.com/spec/v1` is an unsupported LFS path.
-The signature can end at EOF or be followed by LF or CRLF.
-If a domain document needs those
-literal bytes, its producer needs a different binding. `.gitattributes`
-does not override this rule.
+[Git LFS v3.7.0][git-lfs-pointer] defines the pointer format. This binding
+rejects a blob whose first line is
+`version https://git-lfs.github.com/spec/v1`, even if the rest of the
+blob is not a valid pointer. That line can end at EOF or be followed by LF
+or CRLF. If a domain document needs those literal bytes, its producer
+needs a different binding. `.gitattributes` does not override this rule.
 
 Submodules and LFS files outside the selected graph do not invalidate the
 selected tree. A full snapshot validator traverses the entire declared
@@ -238,22 +243,30 @@ paths.
 
 ## Errors and Security
 
-The resolver reports `not_found` for an unknown ref or unavailable
-initial commit selection.
-Missing `registry.json` at the selected root is `not_found`. A selected
-internal reference missing from an otherwise readable Git tree is an
-`invalid_package`. A tree entry whose pinned object is unavailable is
-`inconsistent_snapshot`. Descriptor or Git object identity mismatch is
-`integrity_error`. Unsupported Core/format versions are `unsupported_version`.
-Resource, label and document failures retain the common distinctions.
+The resolver reports `not_found` if reliable evidence establishes that
+the requested ref or initial commit does not exist in the selected
+repository context. Failure to complete acquisition before pinning
+produces `unavailable` unless a more specific policy, integrity or limit
+outcome applies. A missing backing object does not by itself establish
+that the initial selection is absent.
+
+After pinning, the resolver reports `not_found` if the selected directory
+or its `registry.json` is absent from an otherwise readable tree. It
+reports `invalid_package` if an internal reference has no entry in that
+tree, or `inconsistent_snapshot` if a needed pinned object cannot be read.
+It reports `integrity_error` for a descriptor or Git object identity
+mismatch, and `unsupported_version` for an unsupported Core or format
+version. Resource, label and document failures retain the
+[common Federation outcomes](../federation/spec.md#errors).
 
 Resolvers MUST enforce HTTPS authentication, certificate, redirect and
 credential-scoping policy during acquisition. They MUST disable unsupported
 protocols, repository-controlled execution and implicit lazy fetching.
 
-Local object-store alternates, replacement objects, grafts, untrusted
-configuration includes, and filesystem indirections MUST NOT silently change
-the selected object graph or bypass the permitted storage boundary.
+The resolver MUST prevent local object-store alternates, replacement
+objects, grafts, untrusted configuration includes, and filesystem
+indirections from changing the selected graph or bypassing the permitted
+storage boundary.
 
 Readers using Git subprocesses MUST pass validated arguments directly without
 shell evaluation, and MUST isolate unsafe configuration/environment settings.
@@ -267,19 +280,14 @@ result, or use either condition to justify fallback to another profile.
 A Git content identity verifies content, not the publisher's identity.
 Signature and repository trust policies are separate.
 
-## Conformance
-
-A producer MUST publish a complete document-tree mapping at the advertised
-path in one commit. A native resolver MUST implement locator validation,
-commit pinning, object-only reads, the common operations, and the rejection
-rules in the "Unsupported Indirections" and "Errors and Security" sections.
-An offline-complete snapshot also contains all declared document bytes locally.
-
 ## References
 
 - [Shared federation](../federation/spec.md).
 - [Directory mapping format](mapping.md).
 - [Git objects](https://git-scm.com/book/en/v2/Git-Internals-Git-Objects).
-- [Git revision syntax](https://git-scm.com/docs/gitrevisions).
+- [Git 2.56.1 revision syntax][git-revisions].
 - [Git repository layout](https://git-scm.com/docs/gitrepository-layout).
-- [Git LFS pointer specification](https://github.com/git-lfs/git-lfs/blob/v3.7.0/docs/spec.md).
+- [Git LFS v3.7.0 pointer specification][git-lfs-pointer].
+
+[git-revisions]: https://git-scm.com/docs/gitrevisions/2.56.1
+[git-lfs-pointer]: https://github.com/git-lfs/git-lfs/blob/v3.7.0/docs/spec.md

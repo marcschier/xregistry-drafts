@@ -42,4 +42,5 @@ curl --fail --silent --show-error --retry 15 --retry-delay 1 \
     --retry-connrefused --max-time 2 --noproxy '*' "http://$address/v2/" >/dev/null
 
 XREGISTRY_TEST_REGISTRY="$address/test/catalog" python -B -m pytest -q \
+    workingdrafts/bindings/tools/test_oci_examples.py \
     workingdrafts/federation/tools/test_generate_examples.py::test_oras_registry_roundtrip_preserves_digest_closure_and_survives_moved_tag

@@ -304,7 +304,7 @@
                         "null",
                         "string"
                       ],
-                      "doc": "The WoT identifier of this Thing Description: the document's 'id' verbatim when present, or an identifier supplied by the Producer at write time otherwise. It is distinct from the client-chosen thingdescriptionid, which identifies the Resource within this Registry. All Versions share one exact wotid, including case; it MUST NOT encode a revision of the document it names.",
+                      "doc": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions share one exact wotid, including case. It MUST NOT encode a revision and is distinct from the Resource's thingdescriptionid.",
                       "name": "wotid",
                       "default": null
                     },
@@ -537,7 +537,7 @@
                               },
                               {
                                 "type": "string",
-                                "doc": "The WoT identifier of this Thing Description: the document's 'id' verbatim when present, or an identifier supplied by the Producer at write time otherwise. It is distinct from the client-chosen thingdescriptionid, which identifies the Resource within this Registry. All Versions share one exact wotid, including case; it MUST NOT encode a revision of the document it names.",
+                                "doc": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions share one exact wotid, including case. It MUST NOT encode a revision and is distinct from the Resource's thingdescriptionid.",
                                 "name": "wotid"
                               },
                               {
@@ -882,7 +882,7 @@
                         "null",
                         "string"
                       ],
-                      "doc": "The WoT identifier of this Thing Model: the document's 'id' verbatim when present, or an identifier supplied by the Producer at write time otherwise. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the client-chosen thingmodelid.",
+                      "doc": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the Resource's thingmodelid.",
                       "name": "wotid",
                       "default": null
                     },
@@ -1088,7 +1088,7 @@
                               },
                               {
                                 "type": "string",
-                                "doc": "The WoT identifier of this Thing Model: the document's 'id' verbatim when present, or an identifier supplied by the Producer at write time otherwise. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the client-chosen thingmodelid.",
+                                "doc": "The Producer supplies this Version's WoT identifier on creation. It equals the document's decoded id exactly when present. Otherwise the Producer supplies a stable WoT identifier. All Versions of the Resource share one exact wotid, including case. In the SemVer profile, it includes the major version. It is distinct from the Resource's thingmodelid.",
                                 "name": "wotid"
                               },
                               {

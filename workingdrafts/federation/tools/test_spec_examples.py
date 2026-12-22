@@ -217,29 +217,31 @@ SELECTION = {'requests': [{'operation': 'collection',
 
 
 @pytest.mark.parametrize(
-    ("other", "supported", "binding", "message"),
+    ("invalid_fields", "message"),
     [
-        pytest.param(
-            {"binding": "example.extension", "endpoint": "/invalid", "priority": -1, "parameters": []},
-            {"http"}, None, "Endpoint must be absolute", id="unsupported-malformed-fields",
-        ),
+        pytest.param({"endpoint": "/invalid"}, "Endpoint must be absolute", id="relative-endpoint"),
+        pytest.param({"priority": None}, "Priority must be unsigned integer", id="null-priority"),
+        pytest.param({"parameters": []}, "Parameters must be an object", id="array-parameters"),
     ],
 )
-def test_select_profile_filters_before_priority_and_parameter_validation(other, supported, binding, message):
+def test_select_profile_checks_common_fields_even_for_unsupported_bindings(invalid_fields, message):
+    other = {"binding": "example.extension", "endpoint": "https://other.example.test", **invalid_fields}
     winner = {"binding": "http", "endpoint": "https://selected.example.test/nonroot/registry"}
-    entry = {"federationprofiles": [deepcopy(other), winner]}
+    entry = {"federationprofiles": [other, winner]}
     before = deepcopy(entry)
 
-    selected = select_profile(entry, supported, binding=binding)
-
-    assert selected is winner
-    assert selected == {"binding": "http", "endpoint": "https://selected.example.test/nonroot/registry"}
-    assert entry == before
-    # Real validation would reject the other entry. Selection must not validate it.
-    with pytest.raises(FederationError) as raised:
-        validate_profile(other)
+    with pytest.raises(FederationError, match=message) as raised:
+        select_profile(entry, {"http"})
     assert raised.value.code == "invalid_package"
-    assert str(raised.value) == message
+    assert entry == before
+
+
+def test_select_profile_does_not_check_binding_parameters_of_losing_candidate():
+    winner = {"binding": "http", "endpoint": "https://selected.example.test/nonroot/registry"}
+    other = {"binding": "oci", "endpoint": "oci://registry.example.test/catalog", "priority": 1}
+    entry = {"federationprofiles": [other, winner]}
+
+    assert select_profile(entry, {"http", "oci"}) is winner
 
 
 @pytest.mark.parametrize(

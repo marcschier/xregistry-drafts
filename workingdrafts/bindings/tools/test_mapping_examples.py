@@ -1,5 +1,6 @@
 """Keep the complete directory mapping walkthrough executable and byte-accurate."""
 
+import copy
 import hashlib
 import json
 import shutil
@@ -441,6 +442,74 @@ def test_file_document_tree_rejects_traversal_and_path_escape(
     assert store.reads == []
     assert store.total_bytes == 0
     assert outside.read_bytes() == b"outside poison must never be opened"
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "code"),
+    [
+        ("file:///%FF", "invalid_package"),
+        ("file://localhost:80/registry", "invalid_package"),
+        ("file:///registry/%2fdata", "policy_denied"),
+        ("file:///registry/%2e%2e", "policy_denied"),
+        ("file:///registry/D:/nested", "policy_denied"),
+        ("file:///D%7C/registry", "policy_denied"),
+        ("file:///D:/registry/NUL.txt", "policy_denied"),
+        (
+            "file:///var/lib/registry" if document.os.name == "nt" else "file:///D:/registry",
+            "unsupported_operation",
+        ),
+    ],
+)
+def test_file_endpoint_distinguishes_malformed_unsafe_and_unsupported(endpoint, code):
+    profile = {"binding": "file", "endpoint": endpoint,
+               "parameters": {"layout": "document-tree"}}
+    with patch.object(document, "_checked_path") as check_path:
+        with pytest.raises(FederationError) as error:
+            document.file_root(profile, Path.cwd())
+    assert error.value.code == code
+    check_path.assert_not_called()
+
+
+def test_mapping_document_view_drops_stored_documenturl_without_changing_bytes():
+    records, documents = walkthrough_source()
+    version = next(record["entity"] for record in records if record["kind"] == "version")
+    url = "https://registry.example.test" + VERSION
+    version["documenturl"] = url
+    reader = DocumentTree(document.MemoryStore(encode_tree(records, documents, inline=True)))
+
+    assert "documenturl" not in reader.metadata(VERSION)["entity"]
+    assert "documenturl" not in reader.metadata(RESOURCE)["entity"]["versions"]["v1"]
+    assert "documenturl" not in reader.metadata(RESOURCE + "/meta")["related"]["defaultversion"]
+    assert reader.read_record(VERSION)["entity"]["documenturl"] == url
+    assert reader.document(VERSION) == DOCUMENT
+
+
+def test_mapping_decodes_identity_but_orders_stored_reference_bytes():
+    records, documents = walkthrough_source()
+    files = encode_tree(records, documents, inline=True)
+    root = json.loads(files["registry.json"])
+    index = next(
+        entry for entry in nested_dicts(root)
+        if entry.get("kind") == "collection" and entry.get("xid") == VERSIONS
+        and "entries" in entry
+    )
+    encoded_ref = index["entries"][0]
+    encoded_ref["xid"] = VERSIONS + "/%761"
+    second = copy.deepcopy(encoded_ref)
+    second["xid"] = VERSIONS + "/a"
+    second["inline"]["entity"].update(
+        xid=second["xid"], versionid="a", isdefault=False,
+    )
+    index["entries"].append(second)
+    index["count"] = 2
+    files["registry.json"] = json.dumps(root).encode()
+    reader = DocumentTree(document.MemoryStore(files))
+    assert list(reader.collection(VERSIONS)["entities"]) == ["v1", "a"]
+
+    index["entries"].reverse()
+    files["registry.json"] = json.dumps(root).encode()
+    with pytest.raises(FederationError, match="sorted by full XID"):
+        DocumentTree(document.MemoryStore(files))
 
 
 FORMS = ("split", "inline", "mixed")

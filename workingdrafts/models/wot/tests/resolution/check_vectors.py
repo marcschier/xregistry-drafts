@@ -19,6 +19,7 @@ SEMVER = re.compile(SEMVER_TEXT, re.ASCII)
 WITH_BUILD = re.compile(SEMVER_TEXT + r"\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*", re.ASCII)
 GENERATED = re.compile(r"0\.0\.0-[1-9][0-9]*", re.ASCII)
 CORE_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.~:@-]{0,127}", re.ASCII)
+REPLAY_DIGEST = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 
 
 class OutcomeError(Exception):
@@ -79,29 +80,21 @@ TD_REFERENCE_KINDS = {"td-extends", "td-subthing", "td-ref"}
 def floor_for(case):
     reference = case["reference"]
     floor = reference.get("minVersion")
+    document = case.get("document", {})
+    if len(document.get("typeLinks", [])) > 1:
+        raise OutcomeError("invalid-type-link")
     is_td = reference["kind"] in TD_REFERENCE_KINDS
     expected_term = "td:minVersion" if is_td else "tm:minVersion"
     if "floorTerm" in reference and not ("minVersion" in reference and reference["floorTerm"] == expected_term):
         raise OutcomeError("invalid-floor")
-    document = case.get("document", {})
     if reference["kind"] == "type" and document:
         links = document["typeLinks"]
         model_present = "version.model" in document
         model = document.get("version.model")
-        ambiguous_model_floor = (
-            model_present
-            and len(links) > 1
-            and any("minVersion" not in link for link in links)
-        )
-        if ambiguous_model_floor:
-            raise OutcomeError("ambiguous-floor")
         # The reference is a normalized projection of this exact link.
         matches = [link for link in links if link["target"] == reference["target"]]
         if len(matches) != 1 or matches[0].get("minVersion") != floor:
             raise ValueError("reference must project one unambiguous document type link")
-        for link in links:
-            if "minVersion" in link:
-                validate_floor(link["minVersion"])
         effective = validate_floor(floor) if floor is not None else None
         if model_present:
             implicit = validate_floor(model)
@@ -131,7 +124,7 @@ def resource_for(case, target):
     if not matches:
         raise OutcomeError("not-found")
     if len(matches) != 1:
-        raise ValueError("vectors must scope each wotid to one Resource")
+        raise OutcomeError("ambiguous-resource")
     resource = matches[0]
     for version in resource["versions"]:
         parse_version_id(version["versionid"])
@@ -180,6 +173,20 @@ def resolve(case):
     resource = resource_for(case, case["reference"]["target"])
     versions = resource["versions"]
     pin = case.get("pin", {})
+    if "pin" in case:
+        if not isinstance(pin, dict) or set(pin) not in ({"versionid"}, {"digest"}):
+            raise OutcomeError("invalid-pin")
+        if "digest" in pin:
+            if not isinstance(pin["digest"], str) or not REPLAY_DIGEST.fullmatch(pin["digest"]):
+                raise OutcomeError("invalid-pin")
+        else:
+            versionid = pin["versionid"]
+            if (
+                not isinstance(versionid, str)
+                or not CORE_ID.fullmatch(versionid)
+                or versionid in ("request", "null")
+            ):
+                raise OutcomeError("invalid-pin")
     if "digest" in pin:
         eligible = [v for v in versions if v["contentdigest"] == pin["digest"]]
         if not eligible:
@@ -253,6 +260,8 @@ def publish(case):
         while f"0.0.0-{number}" in occupied:
             number += 1
         assigned, origin = f"0.0.0-{number}", "generated"
+        if not CORE_ID.fullmatch(assigned):
+            raise OutcomeError("version-exhausted")
     if supplied is not None and supplied != assigned:
         raise OutcomeError("version-mismatch")
     if resource["defaultversionsticky"]:

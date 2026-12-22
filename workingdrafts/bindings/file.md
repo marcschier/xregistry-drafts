@@ -22,15 +22,14 @@ xRegistry specification.
 - [Advertisement and File URI](#advertisement-and-file-uri)
 - [Layout Selection and Reads](#layout-selection-and-reads)
 - [Containment and Concurrent Changes](#containment-and-concurrent-changes)
-- [Errors and Conformance](#errors-and-conformance)
+- [Errors](#errors)
 - [References](#references)
 
 ## Scope and Conventions
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
-"SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this
-document are to be interpreted as described in
-[RFC2119](https://www.rfc-editor.org/rfc/rfc2119).
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
+"SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
+interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
 
 The [federation contract](../federation/spec.md#read-operations),
 [Core 1.0-rc4](../../core/spec.md) and
@@ -85,12 +84,12 @@ snapshot.
 
 ## Advertisement and File URI
 
-`binding` MUST be `file`. The `endpoint` MUST be an absolute
-[RFC8089](https://www.rfc-editor.org/rfc/rfc8089) file URI identifying the
-selected directory. It MUST NOT contain credentials, a query or fragment.
-An absent authority or `localhost` means local access. Other authorities,
-including Universal Naming Convention (UNC) servers, MUST produce
-`policy_denied` in this binding.
+The advertisement's `binding` MUST be `file`. Its `endpoint` MUST be an
+absolute file URI identifying the selected directory, under
+[RFC 8089 §2][file-uri-syntax]. The endpoint MUST NOT contain credentials,
+a query or a fragment. The resolver treats an omitted authority or
+`localhost` as local. It MUST reject other authorities, including
+Universal Naming Convention (UNC) servers, with `policy_denied`.
 A separately named extension can define a remote filesystem access policy.
 An implementation MUST NOT infer such a policy from this profile.
 
@@ -129,43 +128,43 @@ layouts after a failure. When an OCI layout contains several snapshots,
 ```
 
 The first example selects an absolute Windows drive path; the second selects
-an absolute POSIX path. If a host cannot interpret the selected native path,
-it MUST report `unsupported_operation` rather than reinterpret the path as
-a different filesystem root.
-For a Windows root, the initial path component is an absolute drive
-designator, as in `/D:/registry-snapshots/first`; it is not an internal
-mapping path. Windows drive-relative paths and older `C|` spellings are not
-accepted. It is not permissible to add a drive designator to an internal
-root-relative `href`.
+an absolute POSIX path. For a Windows root, the initial path component is a
+drive designator, as in `/D:/registry-snapshots/first`. See
+[RFC 8089 Appendix E.2][file-uri-drive] for drive-letter URI forms. This
+binding excludes drive-relative paths and legacy `C|` spellings. A drive
+designator belongs to the endpoint, not to a root-relative mapping `href`.
 
-URI parsing MUST:
+The resolver MUST validate URI escapes and reject encoded separators
+before decoding the path as UTF-8. It MUST decode the path exactly once
+under [RFC 3986 §2.4][uri-decode]. The UTF-8 requirement is specific to
+this binding; [RFC 8089 §4][file-uri-encoding] describes filename encoding.
 
-- Validate escapes and reject encoded separators before decoding.
-- Decode UTF-8 exactly once and reject NUL/control characters, backslashes,
-  and dot/parent segments, including those introduced by an escape.
+After decoding, the resolver MUST reject NUL and other control characters,
+backslashes, empty interior components, `.` and `..`, and nested drive
+designators or device prefixes. It allows the initial drive designator of
+an absolute Windows root and a single terminal slash for a directory URI.
+For a Windows path, the resolver MUST also reject alternate data streams,
+components that end in a space or period, and Windows-reserved names.
 
-After decoding, URI parsing MUST reject:
-
-- `.` and `..`.
-- Empty interior components.
-- Nested drive designators or device prefixes. The initial drive designator
-  in an absolute Windows root is not a nested designator.
-- Alternate data streams.
-- Trailing spaces and dots.
-- Windows-reserved component names.
-
-The restrictions on alternate data streams, trailing spaces or dots, and
-Windows-reserved component names apply when interpreting the root as a
-Windows path. A single terminal slash is permitted for a directory URI.
-Decoding a second time MUST NOT turn a literal percent sequence into traversal.
-Malformed URI escapes or a path that does not decode as UTF-8 make the
-advertisement `invalid_package`.
+The resolver reports `invalid_package` for malformed endpoint syntax or
+invalid decoded UTF-8. It reports `policy_denied` for a well-formed
+endpoint with embedded credentials, a nonlocal authority or a path that
+violates this binding's path-safety or containment rules. If the endpoint
+otherwise conforms but the host cannot interpret its path form, the
+resolver reports `unsupported_operation`. It MUST NOT reinterpret the
+path as a different filesystem root.
 
 The selected directory's spelling locates the snapshot. Directory mappings
 keep entity IDs separate from native filenames, while OCI layouts use
 digest-based storage names.
 
 ## Layout Selection and Reads
+
+A producer MUST provide a complete internal graph in one explicitly
+declared layout, whether the snapshot is linked or offline-complete.
+A consumer MUST identify the layouts it supports and apply the metadata,
+document, containment and consistency rules for each. Support for one
+layout does not imply support for the other.
 
 For `document-tree`, the selected directory MUST contain `registry.json`.
 The [directory mapping format](mapping.md#record-and-index-documents)
@@ -189,35 +188,20 @@ reference can point anywhere inside the selected root. The format requires no
 `records/`, `indexes/`, or `documents/` directory, and
 unreferenced files remain outside the Registry view.
 
-For `oci-layout`, consumers MUST use the
-[OCI binding's image-layout selection](oci.md#22-image-layout-selection)
-and [descriptor-graph rules](oci.md#4-containment-and-range-shards).
+For `oci-layout`, the resolver MUST select, verify and pin the root under
+the [OCI image-layout rules](oci.md#22-image-layout-selection). Those rules
+govern tag ambiguity and selection by digest. Other roots in the directory
+are separate snapshots. The resolver MUST follow the
+[OCI descriptor-graph rules](oci.md#4-containment-and-range-shards) for
+nested indexes, bounds, range selection, descriptor verification and
+containment closure.
 
-The directory contains OCI `oci-layout`, `index.json`
-and `blobs`. `index.json` can advertise multiple Registry snapshot roots.
-A tag selects only among eligible entries advertised in `index.json`.
-A digest can select a stored Registry index directly, even if `index.json`
-does not advertise it. The resolver verifies the selected root and retains
-its digest under the OCI binding's image-layout selection rules.
-
-The OCI binding's rules apply unchanged to:
-
-- Tag ambiguity.
-- Root artifact validation.
-- Nested indexes.
-- Descriptor bounds.
-- Range selection.
-- Size/digest verification.
-- Complete containment closure.
-
-This binding uses OCI's image-layout selection, not its remote Distribution
-operations. The layout index is a local entry point, not a server endpoint.
-
-The selected OCI root identifies one Registry; other roots in the directory
-are separate snapshots. Local layout access does not imply network blob
-retrieval. The resolver MUST report `invalid_package` if an internally
-referenced blob is missing, including in a linked snapshot. The base OCI
-layout's allowance for omitted blobs does not relax xRegistry closure.
+The layout index is a local entry point. If an internally referenced blob
+is absent when the resolver follows that reference, it MUST report
+`invalid_package` under the
+[OCI binding's error rules](oci.md#8-errors-and-security), including for a
+linked snapshot. The resolver MUST NOT retrieve a missing internal blob
+from a Distribution endpoint to complete a File read.
 
 Both modes return the same logical Core metadata and document bytes, subject
 to the selected snapshot. Resource defaults come from Core metadata, not
@@ -235,7 +219,8 @@ stores an absolute external locator.
 Relative links MUST NOT silently become paths outside the selected root.
 
 Linked snapshots permit external-only domain documents. Offline-complete
-snapshots do not. Neither class implies following catalog advertisements,
+snapshots do not and MUST satisfy the selected layout's offline content
+closure rules. Neither class implies following catalog advertisements,
 rewriting `xref` into a filesystem link, or fetching arbitrary domain links.
 
 ## Containment and Concurrent Changes
@@ -275,8 +260,9 @@ a writer outside the directory can still change shared content.
 For document-tree reads, consumers MUST capture the root record once and
 retain its exact-byte SHA-256. Descendant references pin every consumed
 external record, index and document. The bytes of the containing file pin
-each inline record and index. For OCI reads, consumers MUST pin the
-selected root digest and verify every descriptor under the OCI binding.
+each inline record and index. For OCI reads, the resolver MUST retain the
+selected root digest and verify each descriptor it follows. A selective
+read does not audit unvisited objects.
 
 A directory that is read-only to the resolver can still change through
 another writer. Read-only access therefore does not establish an atomic
@@ -298,9 +284,10 @@ coherent with the selected root. If it can establish coherence without an
 immutable filesystem snapshot guarantee, it MAY return the result and MUST
 report it as live with no immutable filesystem pin.
 
-If the resolver cannot establish coherence, it MUST capture a private stable
-snapshot that establishes coherence or return a failure. It MUST NOT return
-incomplete or unverifiable bytes as a successful read.
+If the resolver cannot establish coherence, it MUST capture a private
+stable snapshot that establishes coherence or report the applicable
+failure under [Errors](#errors). It MUST NOT return incomplete or
+unverifiable bytes as a successful read.
 
 Coherence for one operation does not establish an immutable filesystem
 snapshot or an atomic capture of the upstream Registry. The consumer MUST
@@ -312,7 +299,7 @@ For example, after capturing a root and its referenced descriptor:
 | Observed read | Outcome |
 | --- | --- |
 | All bytes used by the operation are coherent with the captured root, but the filesystem provides no immutable snapshot guarantee | The resolver can return a live result with no immutable filesystem pin. |
-| Coherence cannot be established, and no more specific failure applies | Capture a private stable snapshot that establishes coherence or return a failure. |
+| Coherence cannot be established, and no more specific failure applies | The resolver captures a private stable snapshot that establishes coherence or returns a failure. |
 | The read reaches normal end of file after 80 bytes from a stable file, but the descriptor declares 100 bytes | `integrity_error`. |
 | A complete, stable file differs from the descriptor's size or digest | `integrity_error`. |
 | The file changes during the read or the logical read is incomplete | `inconsistent_snapshot`. |
@@ -330,17 +317,20 @@ the file URI, layout, and selected root hash or digest,
 plus whether an immutable filesystem snapshot guarantee is present.
 It MUST NOT replace entity XIDs, Resource Version IDs, or Core navigation.
 
-## Errors and Conformance
+## Errors
+
+The resolver reports the following outcomes:
 
 | Condition | Outcome |
 | --- | --- |
 | Selected directory or initial document-tree root absent | `not_found`. |
-| Internally referenced file/blob absent | `invalid_package`. |
+| Malformed endpoint syntax or invalid decoded UTF-8 | `invalid_package`. |
+| Internally referenced file or blob absent | `invalid_package`. |
 | Distinct stored paths resolve to the same directory entry because of Unicode name equivalence | `invalid_package`. |
 | Complete, stable bytes do not match the descriptor's byte length or digest | `integrity_error`. |
 | Observed concurrent mutation or an incomplete logical read | `inconsistent_snapshot`. |
-| Unauthorized root, traversal, symlink or reparse point | `policy_denied`. |
-| Unsupported layout operation or platform path form | `unsupported_operation`. |
+| Embedded credentials, nonlocal authority, unauthorized root, disallowed path component, traversal, symlink or reparse point | `policy_denied`. |
+| Unsupported selected parameter or layout operation, or a valid path form the host cannot interpret | `unsupported_operation`. |
 | Unsupported Core or package version | `unsupported_version`. |
 | Exhausted path, count or byte limit | `limit_exceeded`. |
 
@@ -352,14 +342,6 @@ Other I/O failures produce `unavailable` unless a more specific
 outcome applies. A failure does not authorize switching layouts, retrying
 another profile or reporting a successful empty collection.
 
-A producer MUST provide a complete internal graph in one explicitly
-declared layout. This applies to both linked and offline-complete snapshots.
-A consumer MUST implement that layout's metadata/document semantics
-and all applicable containment and consistency rules. A consumer MUST
-identify which layouts it implements. Support for one does not imply the
-other. An offline-complete snapshot also has to satisfy the selected
-layout's offline content closure rules.
-
 ## References
 
 - [Shared federation](../federation/spec.md).
@@ -367,3 +349,8 @@ layout's offline content closure rules.
 - [OCI layout and native binding](../bindings/oci.md).
 - [File URI scheme, RFC8089](https://www.rfc-editor.org/rfc/rfc8089).
 - [URI syntax, RFC3986](https://www.rfc-editor.org/rfc/rfc3986).
+
+[file-uri-syntax]: https://www.rfc-editor.org/rfc/rfc8089#section-2
+[file-uri-drive]: https://www.rfc-editor.org/rfc/rfc8089#appendix-E.2
+[file-uri-encoding]: https://www.rfc-editor.org/rfc/rfc8089#section-4
+[uri-decode]: https://www.rfc-editor.org/rfc/rfc3986#section-2.4

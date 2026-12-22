@@ -141,3 +141,24 @@ def test_git_missing_initial_revision_does_not_fallback(tmp_path):
     with pytest.raises(FederationError) as error:
         document.GitStore(git.path, "refs/heads/absent")
     assert error.value.code == "not_found"
+
+
+def test_git_missing_initial_backing_object_does_not_prove_absence(tmp_path):
+    git = GitFixture(tmp_path / "repo.git")
+    oid = git.commit({"registry.json": b"present"})
+    loose = git.path / "objects" / oid[:2] / oid[2:]
+    loose.chmod(0o600)
+    loose.unlink()
+    for revision in ("refs/heads/main", oid):
+        with pytest.raises(FederationError) as error:
+            document.GitStore(git.path, revision)
+        assert error.value.code == "unavailable"
+
+
+def test_git_lfs_signature_rule_does_not_require_a_complete_pointer(tmp_path):
+    git = GitFixture(tmp_path / "repo.git")
+    git.commit({"registry.json": b"version https://git-lfs.github.com/spec/v1\n"})
+    reader = document.GitStore(git.path, "refs/heads/main")
+    with pytest.raises(FederationError) as error:
+        reader.read("registry.json")
+    assert error.value.code == "unsupported_operation"

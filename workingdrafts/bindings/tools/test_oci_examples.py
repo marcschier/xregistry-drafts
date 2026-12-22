@@ -541,6 +541,30 @@ def test_oci_external_only_document_cannot_be_offline_complete(tmp_path, shared_
     assert not (tmp_path / "rejected").exists()
 
 
+def test_oci_document_view_omits_fields_without_changing_config(tmp_path, shared_records):
+    records, documents = copy.deepcopy(shared_records)
+    config = _record(records, V1)["entity"]
+    stored = {
+        "documenturl": "https://registry.example.test" + V1,
+        "formatvalidatedreason": "original format diagnostic",
+        "compatibilityvalidatedreason": "original compatibility diagnostic",
+    }
+    config.update(stored)
+    oci.build_layout(tmp_path, records, documents)
+    graph = _graph(tmp_path)
+    reader = oci.FixtureLayout(tmp_path)
+    exact = reader.lookup(V1)["value"]
+    assert exact["self"] == "#"
+    nested = reader.lookup(ITEM)["value"]["versions"]["v1"]
+    assert not stored.keys() & exact.keys()
+    assert not stored.keys() & nested.keys()
+    assert reader.lookup(V1, operation="document")["data"] == documents[V1]
+    manifest = _node(graph, "version", V1, MANIFEST)[1]
+    assert stored.items() <= json.loads(
+        _blob_path(tmp_path, manifest["config"]).read_bytes()
+    )["entity"].items()
+
+
 def test_oci_tag_moves_but_existing_reader_keeps_immutable_pin(tmp_path):
     records, documents = oci.sample_records()
     first = oci.build_layout(tmp_path, records, documents, reference="moving")

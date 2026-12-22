@@ -334,9 +334,11 @@
             "error": {
               "enum": [
                 "not-found",
+                "ambiguous-resource",
+                "invalid-pin",
                 "pin-mismatch",
                 "unsatisfied",
-                "ambiguous-floor",
+                "invalid-type-link",
                 "invalid-version",
                 "invalid-floor"
               ]
@@ -369,6 +371,7 @@
             "error": {
               "enum": [
                 "version-mismatch",
+                "version-exhausted",
                 "invalid-version",
                 "not-found"
               ]

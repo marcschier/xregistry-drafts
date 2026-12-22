@@ -3,6 +3,7 @@
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -258,9 +259,35 @@ def test_wrong_scope_head_preserves_channel(publication):
     manifest["scope"] = "urn:another:scope"
     other = replace(objects, pin, manifest)
     before = deepcopy(channels.records)
-    with pytest.raises(PublicationError, match="scope"):
+    with pytest.raises(PublicationError, match="head: manifest scope differs") as caught:
         channels.move("stable", 1, other, objects.read)
+    assert caught.value.code == "invalid_attribute"
     assert channels.records == before
+
+
+def test_missing_expected_epoch_is_not_a_stale_epoch(publication):
+    context, objects = publication
+    channels = Channels()
+    pin = context["snapshot"]
+    channels.create("stable", context["scope"], pin, objects.read)
+    before = deepcopy(channels.records)
+    with pytest.raises(PublicationError, match="epoch: expected Meta epoch") as caught:
+        channels.move("stable", None, pin, lambda _: pytest.fail("Unconditional update read content"))
+    assert caught.value.code == "invalid_attribute"
+    assert channels.records == before
+
+
+def test_supplied_channel_provenance_does_not_redirect_open(publication):
+    context, objects = publication
+    expected = open_context(context, objects.read)
+    context["channel"]["reference"]["registry"]["endpoint"] = "https://different.example"
+    context["channel"]["epoch"] += 1
+
+    def read_retained_document(reference):
+        assert reference["registry"]["endpoint"] != "https://different.example"
+        return objects.read(reference)
+
+    assert open_context(context, read_retained_document) == expected
 
 
 @pytest.mark.parametrize("binding", ["http", "opcua"])
@@ -609,6 +636,30 @@ def test_package_rejects_unsafe_paths(package_dir, path):
     edit_package(package_dir, lambda p: p["objects"][0].update(path=path))
     with pytest.raises(jsonschema.ValidationError):
         open_package(package_dir)
+
+
+def test_package_rejects_case_aliases_on_case_insensitive_host(package_dir):
+    if not (package_dir / "INTRO.txt").is_file():
+        pytest.skip("Case-sensitive bundle filesystem")
+
+    def change_case(package):
+        original = next(entry for entry in package["objects"] if entry["path"] == "intro.txt")
+        reference = deepcopy(original["reference"])
+        reference["version"] = "/sets/manual/documents/another/versions/1"
+        package["objects"].append({"reference": reference, "path": "INTRO.txt"})
+
+    edit_package(package_dir, change_case)
+    with pytest.raises(PublicationError, match="Ambiguous package paths") as caught:
+        open_package(package_dir)
+    assert caught.value.code == "invalid_package"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows device names")
+def test_package_reports_unrepresentable_host_path(package_dir):
+    edit_package(package_dir, lambda p: p["objects"][0].update(path="NUL.txt"))
+    with pytest.raises(PublicationError, match="NUL.txt") as caught:
+        open_package(package_dir)
+    assert caught.value.code == "unsupported_operation"
 
 
 def test_package_enforces_byte_and_object_limits(package_dir):

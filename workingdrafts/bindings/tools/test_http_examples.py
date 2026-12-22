@@ -361,6 +361,14 @@ def test_http_404_requires_core_absence_evidence(detail, code):
     assert error.value.code == code
 
 
+def test_http_later_page_service_failure_is_not_a_selected_state_conflict():
+    case = copy.deepcopy(TRANSCRIPTS["later-page-ambiguity"])
+    case["exchanges"][-1]["response"] = {"status": 503}
+    with pytest.raises(FederationError) as error:
+        interpret_transcript(case)
+    assert error.value.code == "unavailable"
+
+
 def test_http_no_filter_catalog_resolves_metadata_without_document_download():
     case = TRANSCRIPTS["no-filter-catalog"]
     result = interpret_transcript(case)

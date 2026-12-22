@@ -37,19 +37,19 @@ object by its media type, digest, and byte length.
   - [Example: Retrieve One Version](#example-retrieve-one-version)
 - [7. Production and Publication](#7-production-and-publication)
 - [8. Errors and Security](#8-errors-and-security)
-- [9. Conformance and Examples](#9-conformance-and-examples)
-- [10. References](#10-references)
+- [9. References](#9-references)
 
 ## 1. Scope and Notation
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
-"SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" are to be
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
+"SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
 interpreted as described in [RFC 2119][rfc2119].
 
 This profile uses OCI Image Specification **v1.1.1** and Distribution
-Specification **v1.1.1**. The Image Specification states that implementations
-SHOULD support nested indexes. Within this profile, producers, resolvers,
-and copy tools MUST support them. This requirement does not imply
+Specification **v1.1.1**. The [OCI Image Index clause][oci-index-properties]
+states that implementations SHOULD support nested indexes. Within this
+profile, producers, resolvers and copy tools MUST support them. This
+requirement does not imply
 support for the format in every OCI client or container runtime.
 
 An OCI registry service stores artifacts; it is not the xRegistry Registry
@@ -64,6 +64,9 @@ separate operations. This binding does not define write-through,
 replication, synchronization, delta replay, arbitrary domain-document
 dependency discovery or conflict resolution. An xRegistry HTTP facade is
 OPTIONAL and MUST separately conform to [the HTTP binding](../../core/http.md).
+
+A declaration of support for this profile MUST identify which roles apply:
+producer, native resolver, or compatible artifact copier.
 
 ### 1.1. Motivation and Example
 
@@ -127,16 +130,18 @@ An advertisement uses the shared `federationprofiles` entry shape:
 
 `endpoint` MUST have the form `oci://host/repository`, with an OPTIONAL
 port on the host. This is an advertisement locator, not an HTTP API URL.
-The repository name MUST be nonempty and obey the Distribution repository
-grammar. The endpoint MUST NOT contain credentials, a tag, an `@digest`,
+The repository name MUST be nonempty and obey the repository grammar in
+[Distribution Pulling manifests][oci-pull-manifest]. The endpoint MUST NOT
+contain credentials, a tag, an `@digest`,
 a query, or a fragment.
 
-`parameters.reference` is REQUIRED and MUST be either a Distribution tag
-(at most 128 characters) or
-`sha256:` followed by exactly 64 lowercase hexadecimal digits.
+`parameters.reference` is REQUIRED. It MUST be a tag under
+[Distribution Pulling manifests][oci-pull-manifest] or a digest in this
+profile's `sha256:` form with exactly 64 lowercase hexadecimal digits.
 
-Version 1 defines no other parameters. Unknown parameters on a selected
-entry produce `unsupported_operation`.
+Version 1 defines no other parameters. If the selected entry contains
+an unknown parameter, the resolver MUST report `unsupported_operation`
+before accessing the endpoint.
 
 The [advertisement schema](schemas/oci-profile.schema.json) supplements
 the shared advertisement rules. URI authority and security checks remain
@@ -160,10 +165,10 @@ reference is a digest, the resolver MUST compare the computed digest with
 it. If the reference is a tag, the resolver MUST retain the computed digest
 as the snapshot pin before traversing any child.
 
-All subsequent requests in the operation MUST use descriptor digests
-without resolving the tag again. The selected state remains unchanged if
-the tag moves. A missing descendant MUST NOT trigger a retry at a newer
-root.
+The resolver MUST use descriptor digests for subsequent reads of the
+pinned snapshot's objects. It MUST NOT resolve the tag again or try a
+newer root when a descendant is missing. Separately authorized retrieval
+of an external document follows [§5.3](#53-version-documents-and-placeholders).
 
 If the response includes a SHA-256 `Docker-Content-Digest` header, its value
 MUST agree with the bytes. The resolver still computes the digest itself;
@@ -173,8 +178,9 @@ independently and does not replace the profile's SHA-256 pin.
 
 ### 2.2. Image layout selection
 
-A local layout uses OCI's `oci-layout`, `index.json` and
-`blobs/sha256/<hex>` paths. `imageLayoutVersion` MUST be `1.0.0`.
+A local layout uses the [OCI Image Layout][oci-layout] entry point and
+[blob paths][oci-layout-blobs]: `oci-layout`, `index.json` and
+`blobs/sha256/<hex>`. `imageLayoutVersion` MUST be `1.0.0`.
 The layout's `index.json` provides an entry point rather than the Registry
 snapshot itself. It MAY list several roots and unrelated OCI artifacts.
 Every index, including this entry point, MUST satisfy the bounds in
@@ -187,10 +193,10 @@ entry descriptor MUST use the standard index media type and
 annotation MUST NOT be used as Version identity or on internal edges.
 Profile-specific edge annotations are not REQUIRED on layout entries.
 
-A tag selects among only the entries with that tag, the standard index
-media type, and the Registry `artifactType` specified above. No eligible
-entry produces `not_found`. More than one eligible entry produces
-`ambiguous`, even if the entries name the same digest. The resolver MUST
+For tag selection, the resolver considers only entries with that tag,
+the standard index media type, and the Registry `artifactType` specified
+above. It reports `not_found` if none match and `ambiguous` if more than
+one matches, even if the entries name the same digest. The resolver MUST
 select the sole eligible entry and MUST NOT try another entry if that
 entry fails byte verification or Registry index kind checks. A digest can
 select a stored Registry index directly, including one not advertised in
@@ -211,6 +217,11 @@ the selected root's closure. These rules also govern the File binding's
 
 The following identifiers are proposed by this unreleased draft. Their
 use here does not claim IANA registration.
+
+The [graph schema](schemas/oci-graph.schema.json) supplements the
+[standard OCI schemas][oci-schemas]. Both sets apply. JSON Schema alone
+does not validate exact encoded sizes, digests, sorted non-overlapping
+ranges, model semantics or graph completeness.
 
 | Object | `mediaType` | `artifactType` |
 | --- | --- | --- |
@@ -341,24 +352,24 @@ Neither ID-only keys nor case-folded keys are sufficient.
 
 ### 4.1. Bounds and ordering
 
-**Every index MUST have at most 256 `manifests` descriptors and at most
-1,048,576 encoded JSON bytes. Both limits apply independently.** The
-descriptor count includes metadata and control descriptors as well as entity
-entries. Both limits apply to routing indexes and the layout entry-point
-index. The byte limit applies to the exact UTF-8 representation used for
+Every index MUST contain at most 256 `manifests` descriptors and occupy
+at most 1,048,576 bytes in its exact encoded JSON representation. Both
+limits apply independently to routing indexes and the layout entry-point
+index. The descriptor count includes metadata and control descriptors
+and entity entries. The byte limit applies to the exact UTF-8 representation used for
 the digest, including whitespace, annotations and any final newline.
 A character count or reserialized estimate cannot replace that measurement.
 
 A producer MUST split a routing index before exceeding either limit.
 It MAY also shard smaller indexes. If an individual entry or fixed entity
-index cannot fit, the outcome is `limit_exceeded`; data cannot be silently
-dropped. The 256-descriptor limit does not cap collection size. Additional
+index cannot fit, the producer reports `limit_exceeded`. It MUST NOT
+omit data to fit. The 256-descriptor limit does not cap collection size. Additional
 routing levels support arbitrarily large finite collections. A consumer
 MAY impose separately reported depth, total-byte or object-count policy
 limits.
 
 Routing keys are complete Core XIDs or collection paths in the canonical
-encoding below. Once encoded, compare them case-sensitively and
+encoding below. Once encoded, the resolver compares them case-sensitively and
 lexicographically over UTF-8 bytes, without further decoding, Unicode
 normalization, or locale collation. In the referenced
 Core version, the ID grammar makes these keys ASCII. Consequently, `A`
@@ -387,10 +398,12 @@ selected config's serialization. URI-equivalent selectors then follow the
 same one-interval-per-level lookup.
 
 Portable config `entity.xid` and Meta `xref` MAY retain another valid,
-URI-equivalent spelling. The decoded `entity.xid` MUST agree with the
-config's canonical descriptor identity. A Meta's `xref` identifies the
-target Resource, not the Meta's own descriptor. Original config bytes
-determine its digest and MUST NOT be rewritten during a read.
+URI-equivalent spelling. The resolver MUST check that the config's
+`entity.xid` and the descriptor's `io.xregistry.oci.xid` have the same
+case-sensitive components after decoding. The resolver uses the canonical
+descriptor spelling for routing. A Meta's `xref` identifies the target
+Resource, not the Meta's own descriptor. The resolver MUST preserve the
+original config bytes that determine its digest.
 
 JSON map keys and document-local pointers use decoded IDs. Producers MUST
 reject duplicate decoded sibling identities, including Core's case-insensitive
@@ -410,7 +423,7 @@ serialization:
 | --- | --- |
 | Caller selects `/dirs/main/files/a:b` | Route with canonical key `/dirs/main/files/a%3Ab`. |
 | A consumed `io.xregistry.oci.xid` contains `/dirs/main/files/a:b` | `invalid_package`, not an in-place rewrite of the hashed object. |
-| Config `entity.xid` uses the URI-equivalent `/dirs/main/files/a:b` | Preserve the config bytes. Compare its decoded identity with the canonical descriptor key. |
+| Config `entity.xid` uses the URI-equivalent `/dirs/main/files/a:b` | The resolver compares decoded components on both sides, routes by `/dirs/main/files/a%3Ab` and preserves the config bytes. |
 
 ### 4.2. Exact range representation
 
@@ -498,10 +511,11 @@ Version ancestry and explicitly selected defaults.
 
 The following storage decomposition is REQUIRED:
 
-- `xid` and the model's singular ID attribute are present on every entity.
-  A Version also has `versionid`, `ancestorid`, `isdefault`, `epoch`,
-  `createdat` and `modifiedat`. A Registry or Group has `epoch`,
-  `createdat` and `modifiedat`.
+- Every config's `entity` contains `xid`. Registry and Group configs
+  contain `registryid` and the modeled `<GROUP>id`, respectively. Resource,
+  Meta and Version configs contain `<RESOURCE>id`. A Version also has
+  `versionid`, `ancestorid`, `isdefault`, `epoch`, `createdat` and
+  `modifiedat`. A Registry or Group has `epoch`, `createdat` and `modifiedat`.
 - A normal Meta has `epoch`, `createdat`, `modifiedat`, `readonly`,
   `defaultversionid` and `defaultversionsticky`. Its default names an
   existing Version, and `isdefault` on every Version agrees with it.
@@ -512,8 +526,10 @@ The following storage decomposition is REQUIRED:
   collections and `meta` are absent, since their containment is expressed
   by descriptors. These rules do not delete similarly named properties
   inside extension objects.
-- `formatvalidated` and `compatibilityvalidated` are absent, as in Core
-  document view. For Resource types with `hasdocument: true`, domain Documents
+- Stored configs omit `formatvalidated` and `compatibilityvalidated`.
+  [Section 5.5](#55-core-document-view-results-and-local-references) defines
+  the returned metadata separately. For Resource types with
+  `hasdocument: true`, domain Documents
   are detached and MUST NOT be duplicated in the `<RESOURCE>` or
   `<RESOURCE>base64` fields of configs.
 
@@ -563,12 +579,12 @@ model MUST reflect the same resolved definitions and imports. A consumer
 can therefore interpret the snapshot without fetching a mutable remote
 model, while the original source remains available for inspection.
 
-Includes are resolved at capture time using Core precedence, JSON Pointer,
-cycle detection and the original containing document's URI base.
+The producer resolves includes at capture time under
+[Core's model include rules](../../core/model.md#includes-in-the-xregistry-model-data).
 An original include URI is provenance, not a consumption-time instruction.
 
 Two independently defined Resource types are not equivalent merely because
-their expanded schemas are structurally equal. Use the retained
+their expanded schemas are structurally equal. The resolver uses the retained
 [`ximportresources` graph](../../core/model.md#reuse-of-resource-definitions)
 when checking Core `xref` type identity.
 
@@ -582,10 +598,10 @@ A Version config MUST have a `document` object containing `mode`:
 | `external` | One `empty` layer. Core `<RESOURCE>url` names uncaptured content |
 | `metadata-only` | One `empty` layer. Resource model has `hasdocument: false` |
 
-An external URL MUST be absolute and credential-free. When capturing an
-external document locator, the producer MUST resolve a relative locator
-against its original retrieval base, never against an OCI repository,
-XID, or config blob path.
+For `external`, `entity.<RESOURCE>url` MUST be an absolute, credential-free
+locator for the uncaptured document. The producer MUST resolve a relative
+source locator against its original retrieval base, not an OCI repository,
+XID or config blob path.
 
 A captured copy of an externally stored document uses `embedded`. Its
 original locator MAY be retained as `document.origin`,
@@ -609,9 +625,9 @@ fetch, drop or reject them merely because of their names.
 All other modes require `hasdocument` to be true. Among document-capable
 Versions, only `external` has the Core `<RESOURCE>url` Document locator.
 
-An `external` Version has no domain-document layer. Missing an expected
-`embedded` blob is an invalid package, not an empty document. Core requires
-a document-capable Version to have a document, even if its length is zero.
+An `external` Version has no domain-document layer. The resolver reports
+`invalid_package` for a missing `embedded` blob, not an empty document.
+Core requires a document-capable Version to have a document, even if its length is zero.
 That Version cannot represent an absent document as a successful state.
 
 The OCI layer uses the same opaque document media type for every domain
@@ -626,8 +642,8 @@ All metadata manifests and non-embedded Version manifests MUST have one
 `empty` layer. Its media type is `application/vnd.oci.empty.v1+json`,
 its content is exactly the two bytes `{}`, its size is 2, and its digest
 is `sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a`.
-This follows OCI's portability guidance for an unused layer. It is not a
-domain document.
+This profile uses the [OCI guidance for an unused descriptor][oci-empty].
+The placeholder is not a domain document.
 
 An actual empty domain document has size 0 and digest
 `sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
@@ -659,17 +675,14 @@ metadata does not bring it into scope.
 
 ### 5.5. Core document-view results and local references
 
-A config record stores metadata but is not itself an API entity. A native
-metadata operation MUST assemble a
-[Core document-view result](../../core/spec.md#doc-flag) from the records.
-The baseline view inlines the requested metadata subtree, including Meta
-and Version metadata, recreates collection counts and navigation fields,
-and excludes domain-document bytes.
-
-In the baseline view, `self` and navigation URLs MUST be valid `#`-prefixed
-[JSON Pointers][rfc6901] into the returned document. `#` denotes the empty
-pointer to the document root.
-Transport endpoint and snapshot pin are separate result context.
+A config record stores metadata but is not itself an API entity. The
+resolver MUST assemble the requested metadata subtree under
+[Core's Doc Flag rules][core-doc-view], including omission and navigation.
+It inlines Meta and Version metadata, recreates collection counts and
+navigation fields, and excludes domain-document bytes. The pointer `#`
+identifies the root of the returned document. These omissions do not
+change stored config bytes. The resolver returns the transport endpoint
+and snapshot pin separately.
 
 For standalone Meta retrieval, the owning Resource is the root of the
 returned metadata document, and `/meta` selects the Meta entity.
@@ -688,8 +701,8 @@ An [`xref` Resource](../../core/spec.md#cross-referencing-resources) and
 Meta store only their source ID, XID, and, on
 Meta, `xref`. Their metadata result keeps source identity and excludes
 target metadata and Versions, exactly as Core document view requires.
-Metadata requests for their Versions or Versions collection produce
-`unsupported_operation` corresponding to Core
+For a document-view request for an alias's Version or Versions collection,
+the resolver MUST report `unsupported_operation` and retain Core
 [`cannot_doc_xref`](../../core/spec.md#cannot_doc_xref).
 
 Dangling references and targets that are themselves aliases retain this
@@ -699,11 +712,13 @@ A domain-document operation is not the Core `doc` metadata flag. It MAY
 resolve the source Resource's default, or an explicit Version's bytes,
 through one local `xref` hop.
 
-A resolver supporting this operation MUST verify same-Registry and same
-Resource model type. It MUST NOT chase a second hop. It MUST retain the
-original requested XID separately from the resolved target Version XID.
-A dangling or
-alias target has no retrievable document.
+A resolver supporting this operation MUST verify the target under
+[Core's cross-reference rules](../../core/spec.md#cross-referencing-resources)
+and retain the original requested XID separately from the resolved
+target Version XID.
+For a supported alias document read, the resolver reports `not_found`
+if it establishes that the one-hop target is absent or is itself an alias.
+Policy, retrieval and integrity failures retain their own outcomes.
 Absolute remote `xref` values or wrong Resource model types are invalid.
 
 For a Resource type with `hasdocument: true`, Core `<RESOURCE>url` is a
@@ -715,6 +730,9 @@ creates neither a locator nor an alias.
 
 The following operations implement the shared abstract read contract through
 OCI Distribution. Their names do not define additional HTTP routes.
+A native resolver MUST apply root pinning, range traversal, shared selection,
+Core view semantics, and the integrity and error rules when reading metadata
+or documents.
 
 | Requested data | Resolution |
 | --- | --- |
@@ -728,9 +746,10 @@ OCI Distribution. Their names do not define additional HTTP routes.
 | Default document | Resource Meta's `defaultversionid`, then that Version |
 | Explicit Version document | The exact Version; its document mode determines the result below |
 
-Indexes and manifests use
-`GET /v2/<repository>/manifests/<digest>`. Config, document and placeholder
-blobs use `GET /v2/<repository>/blobs/<digest>`. Clients MUST NOT use the
+The resolver uses [Distribution Pulling manifests][oci-pull-manifest] for
+indexes and manifests (`GET /v2/<repository>/manifests/<digest>`). It uses
+[Pulling blobs][oci-pull-blob] for config, document and placeholder blobs
+(`GET /v2/<repository>/blobs/<digest>`). Clients MUST NOT use the
 blob endpoint for an index merely because a local layout stores all
 objects below `blobs`. Nor is the document layer's XID a Distribution URL.
 
@@ -837,6 +856,10 @@ reader reports `unavailable`.
 
 ## 7. Production and Publication
 
+A producer MUST follow the advertisement and root selection, media type
+and descriptor, containment and range, and metadata and document rules
+when constructing and publishing a snapshot.
+
 A producer MUST capture a coherent Registry state, including its model,
 capabilities, defaults, and Version metadata. If changes to the source
 prevent a coherent capture, the producer MUST report `inconsistent_snapshot`
@@ -844,18 +867,22 @@ and MUST NOT publish that capture as a complete snapshot.
 
 Production proceeds from leaves to root:
 
-1. Encode and digest exact config and document bytes, plus placeholders.
-2. Construct Version and metadata manifests with those blob descriptors.
-3. Construct collection shards, directories and entity indexes bottom-up,
-   checking both index bounds against their final encoded bytes.
-4. Validate model correspondence, ordering, range partitions, defaults,
-   document states and complete descriptor closure.
-5. Upload blobs using Distribution's blob upload protocol. Publish child
-   manifests and indexes through the manifest endpoint, then the root.
-6. Only after the root's closure is available, create or move a tag to it.
+1. The producer encodes and digests exact config and document bytes, plus
+   placeholders.
+2. The producer constructs Version and metadata manifests with those blob
+   descriptors.
+3. The producer constructs collection shards, directories and entity
+   indexes bottom-up. It checks the descriptor count and final encoded
+   byte length separately.
+4. The producer validates model correspondence, ordering, range
+   partitions, defaults, document states and complete descriptor closure.
+5. The producer [uploads blobs][oci-push-blob], then [publishes child
+   manifests and indexes][oci-push-manifest] before the root.
+6. The producer creates or moves a tag only after the root's closure is
+   available.
 
-A publisher SHOULD use the Distribution existence and blob-mount
-mechanisms to reuse content where supported. Reusing an unchanged
+A producer SHOULD use [Distribution existence checks][oci-exists] and
+[blob mounts][oci-mount] to reuse content where supported. Reusing an unchanged
 subtree's digest avoids rewriting its descendants. Each newly published
 root still denotes a complete graph. Reading it MUST NOT require an old
 snapshot, parent root, delta chain or replay log.
@@ -872,9 +899,10 @@ Normal containment copy does not require a referrers operation.
 
 An OCI copy can change the destination's layout index without changing the
 pinned Registry graph. If the copied entry lacks the REQUIRED `artifactType`,
-it is ineligible for tag or unqualified selection. A reader can select the
-root by digest and verify the stored Registry index and its closure under
-the [root selection rules](#22-image-layout-selection).
+it is ineligible for tag or unqualified selection. A resolver can select
+and verify the root by digest under the
+[root selection rules](#22-image-layout-selection). A full validator
+checks complete closure under [§4](#4-containment-and-range-shards).
 
 ## 8. Errors and Security
 
@@ -884,7 +912,7 @@ The resolver MUST report the following
 | Condition | Outcome |
 | --- | --- |
 | The requested root, entity key or Version does not exist | `not_found` |
-| A document read through a local alias has no accessible one-hop target | `not_found` |
+| A document read through a local alias establishes that the one-hop target is absent or is itself an alias | `not_found` |
 | A document is requested from a metadata-only Resource | `unsupported_operation` |
 | More than one eligible tag entry, unqualified root digest, or label match | `ambiguous` |
 | Unsupported advertised binding | `unsupported_binding` |
@@ -892,12 +920,19 @@ The resolver MUST report the following
 | Unsupported operation, view or parameter | `unsupported_operation` |
 | Bad digest or byte size | `integrity_error` |
 | An index, manifest, config, embedded document or placeholder in the containment graph is missing | `invalid_package` |
-| Invalid roles, ranges, model or identity | `invalid_package` |
+| Invalid roles, ranges, model or internal entity identity | `invalid_package` |
 | Incoherent capture or immutable state replaced during access | `inconsistent_snapshot` |
 | Exceeded format or configured traversal limits | `limit_exceeded` |
 | Disallowed access, unsafe URI or filesystem escape | `policy_denied` |
 | Network or storage access fails | `unavailable` |
 | External document content cannot be retrieved through the selected access method | `unavailable` |
+
+For an expected `registryuri`, the resolver applies
+[Federation Registry Identity](../federation/spec.md#registry-identity).
+It reports `invalid_package` for a malformed root identity and
+`integrity_error` if an otherwise successful root read omits the expected
+identity or reports a different valid identity. A failed root read keeps
+its own outcome.
 
 Consumers MUST reject duplicate JSON keys, invalid UTF-8 and non-JSON
 numbers.
@@ -925,26 +960,11 @@ interpret domain links merely to traverse this profile.
 
 Integrity checks do not authorize a publisher. Trust decisions and OPTIONAL
 signature checks are separate from format validation. Integrity and policy
-errors MUST NOT silently trigger fallback to another
-[advertisement](#2-advertisement-and-root-selection). See the
+errors do not authorize fallback. After selecting an advertisement, the
+resolver MUST NOT try another in the same operation under the
 [Federation binding-selection rules](../federation/spec.md#discovery-and-binding-selection).
 
-## 9. Conformance and Examples
-
-A **producer** implements Sections 2 through 5 and 7. A **native resolver**
-implements root pinning, metadata/document operations, range traversal,
-shared selection, Core view semantics and integrity/error rules. A
-**linked snapshot** and an **offline-complete snapshot** satisfy their
-respective Section 5.4 requirements. A **compatible copier** preserves
-the selected descriptor closure. A declaration of conformance MUST identify
-which roles apply.
-
-The [graph schema](schemas/oci-graph.schema.json) supplements the
-[standard OCI schemas][oci-schemas]. Both sets apply. JSON Schema alone
-does not validate exact encoded sizes, digests, sorted non-overlapping
-ranges, model semantics or graph completeness.
-
-## 10. References
+## 9. References
 
 - [OCI image index v1.1.1][oci-index]
 - [OCI image manifest and artifact usage v1.1.1][oci-manifest]
@@ -960,9 +980,19 @@ ranges, model semantics or graph completeness.
 [rfc2119]: https://www.rfc-editor.org/rfc/rfc2119
 [rfc6901]: https://www.rfc-editor.org/rfc/rfc6901
 [oci-index]: https://github.com/opencontainers/image-spec/blob/v1.1.1/image-index.md
+[oci-index-properties]: https://github.com/opencontainers/image-spec/blob/v1.1.1/image-index.md#image-index-property-descriptions
 [oci-manifest]: https://github.com/opencontainers/image-spec/blob/v1.1.1/manifest.md
 [oci-descriptor]: https://github.com/opencontainers/image-spec/blob/v1.1.1/descriptor.md
 [oci-annotations]: https://github.com/opencontainers/image-spec/blob/v1.1.1/annotations.md
 [oci-layout]: https://github.com/opencontainers/image-spec/blob/v1.1.1/image-layout.md
+[oci-layout-blobs]: https://github.com/opencontainers/image-spec/blob/v1.1.1/image-layout.md#blobs
+[oci-empty]: https://github.com/opencontainers/image-spec/blob/v1.1.1/manifest.md#guidance-for-an-empty-descriptor
 [oci-distribution]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md
+[oci-pull-manifest]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-manifests
+[oci-pull-blob]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pulling-blobs
+[oci-push-blob]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pushing-blobs
+[oci-push-manifest]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#pushing-manifests
+[oci-mount]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#mounting-a-blob-from-another-repository
+[oci-exists]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md#checking-if-content-exists-in-the-registry
+[core-doc-view]: https://github.com/xregistry/spec/blob/3cfd1657f0efff4b7c73ff8b1b095ec91ce9cf71/core/spec.md#doc-flag
 [oci-schemas]: https://github.com/opencontainers/image-spec/tree/v1.1.1/schema

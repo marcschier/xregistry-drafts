@@ -300,7 +300,7 @@ def _catalog_identity(entry):
     return None
 
 
-def validate_profile(profile):
+def _validate_common_profile_fields(profile):
     if not isinstance(profile, dict):
         raise FederationError("invalid_package", "Advertisement must be an object")
     if profile.keys() - {"binding", "endpoint", "priority", "parameters", "via"}:
@@ -317,8 +317,14 @@ def validate_profile(profile):
     parameters = profile.get("parameters", {})
     if not isinstance(parameters, dict):
         raise FederationError("invalid_package", "Parameters must be an object")
+    return binding, uri
+
+
+def validate_profile(profile):
+    binding, uri = _validate_common_profile_fields(profile)
     if binding not in _PROFILE_PARAMETERS:
         return
+    parameters = profile.get("parameters", {})
     if parameters.keys() - _PROFILE_PARAMETERS[binding]:
         raise FederationError("unsupported_operation", "Unknown profile parameter")
     if "#" in profile["endpoint"] or "?" in profile["endpoint"]:
@@ -366,6 +372,8 @@ def validate_profile(profile):
     if binding == "file":
         if uri.scheme != "file" or not uri.path.startswith("/"):
             raise FederationError("invalid_package", "File endpoint must be absolute")
+        if uri.port is not None or uri.netloc.endswith(":"):
+            raise FederationError("invalid_package", "File authority cannot specify a port")
         if uri.hostname not in (None, "", "localhost"):
             raise FederationError("policy_denied", "Non-local file authority")
         if parameters.get("layout") not in ("document-tree", "oci-layout"):
@@ -407,22 +415,14 @@ def select_profile(entry, supported, *, binding=None, allow_relay=None):
     candidates = entry.get("federationprofiles", [])
     if not isinstance(candidates, list):
         raise FederationError("invalid_package", "Profiles must be an array")
-    if any(not isinstance(item, dict) for item in candidates):
-        raise FederationError("invalid_package", "Advertisement must be an object")
-    if any(
-        not isinstance(item.get("binding"), str) or not item["binding"]
-        for item in candidates
-    ):
-        raise FederationError("invalid_package", "Missing binding")
     for profile in candidates:
-        if "via" in profile:
-            _validate_identity(profile["via"], "via")
-            if identity is None:
-                raise FederationError("invalid_package", "via requires a catalog registryuri")
+        _validate_common_profile_fields(profile)
+        if "via" in profile and identity is None:
+            raise FederationError("invalid_package", "via requires a catalog registryuri")
     candidates = list(candidates)
-    xregurl = entry.get("xregurl")
     explicit_http = [p for p in candidates if p.get("binding") == "http"]
-    if xregurl is not None:
+    if "xregurl" in entry:
+        xregurl = entry["xregurl"]
         validate_profile({"binding": "http", "endpoint": xregurl})
         if explicit_http and not any(p.get("endpoint") == xregurl for p in explicit_http):
             raise FederationError("invalid_package", "Conflicting xregurl")
@@ -441,10 +441,6 @@ def select_profile(entry, supported, *, binding=None, allow_relay=None):
     ]
     if not eligible:
         raise FederationError("policy_denied", "No authorized advertisement")
-    for profile in eligible:
-        priority = profile.get("priority", 0)
-        if not _unsigned_integer(priority):
-            raise FederationError("invalid_package", "Invalid candidate priority")
     selected = min(eligible, key=lambda p: p.get("priority", 0))
     validate_profile(selected)
     return selected

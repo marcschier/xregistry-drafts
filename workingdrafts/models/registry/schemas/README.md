@@ -27,7 +27,7 @@ Unified Architecture (OPC UA) resolution.
 
 ## Reproduction
 
-Run these commands from the repository root in PowerShell. The identifiers
+These PowerShell commands run from the repository root. The identifiers
 and name of the root type match the repository's schema-generation target.
 
 ```powershell
@@ -45,14 +45,14 @@ CRLF line endings to LF. Do not manually change generated definitions.
 ## Validation
 
 Parsing the generated JSON documents confirms syntax, not schema validity.
-Validate JSON Schema against Draft 7, OpenAPI with an OpenAPI validator and
-the Avro definition with the Apache Avro schema parser. For JSON Structure,
-check references and schema shape. An external validator, if used, needs
+JSON Schema uses Draft 7 validation, OpenAPI an OpenAPI validator, and
+Avro the Apache Avro schema parser. For JSON Structure, the checks cover
+references and schema shape. An external validator, if used, needs
 to support the extended JSON Structure dialect named by the file's
 `$schema` field.
 
 The repository does not supply a hand-maintained full Resource schema.
-Validate the domain's semantic constraints separately:
+The domain's semantic checks are separate:
 
 - Nonempty names,
 - Credential-free absolute endpoints,

@@ -65,6 +65,11 @@ def _text(value, name, *, empty=False):
     return value
 
 
+def _specversion_key(value, name):
+    version = _text(value, name).casefold()
+    return re.sub(r"^(v?[0-9]+\.[0-9]+)\.[0-9]+(?=[-+]|$)", r"\1", version)
+
+
 def _uri(value, name):
     value = _text(value, name)
     if (
@@ -342,6 +347,7 @@ def map_status(status: str) -> str | None:
         "not_found": {"Bad_NodeIdUnknown", "Bad_NotFound"},
         "policy_denied": {
             "Bad_UserAccessDenied", "Bad_SecurityChecksFailed",
+            "Bad_SecurityModeInsufficient",
             "Bad_CertificateUntrusted", "Bad_IdentityTokenRejected",
         },
         "invalid_package": {
@@ -664,8 +670,10 @@ def interpret_read_sequence(
         raise FederationError("unsupported_operation", "Unknown sequence kind")
     if not isinstance(supported_specversions, (tuple, list)) or not supported_specversions:
         raise FederationError("invalid_package", "Missing supported Core versions")
-    for version in supported_specversions:
-        _text(version, "Supported Core version")
+    compatible_versions = {
+        _specversion_key(version, "Supported Core version")
+        for version in supported_specversions
+    }
     if "hasdocument" in sequence and (
         type(sequence["hasdocument"]) is not bool
         or sequence["kind"] not in ("metadata", "file")
@@ -678,8 +686,7 @@ def interpret_read_sequence(
     if "expectedSize" in sequence and sequence["kind"] not in ("file", "namespace-file"):
         raise FederationError("invalid_package", "expectedSize requires a file read")
     if "specversion" in sequence:
-        _text(sequence["specversion"], "specversion")
-        if sequence["specversion"] not in supported_specversions:
+        if _specversion_key(sequence["specversion"], "specversion") not in compatible_versions:
             raise FederationError("unsupported_version", "Unsupported Core SpecVersion")
     if sequence.get("hasdocument") is False and sequence["kind"] == "file":
         raise FederationError("unsupported_operation", "Metadata-only Resource has no document")
@@ -699,7 +706,7 @@ def interpret_read_sequence(
         result = _metadata_sequence(events)
         if "SpecVersion" in result["values"]:
             version = _text(result["values"]["SpecVersion"], "SpecVersion Property")
-            if version not in supported_specversions:
+            if _specversion_key(version, "SpecVersion Property") not in compatible_versions:
                 raise FederationError("unsupported_version", "Unsupported read SpecVersion")
             if "specversion" in sequence and sequence["specversion"] != version:
                 raise FederationError("inconsistent_snapshot", "SpecVersion observation changed")

@@ -758,8 +758,8 @@ requirements. Groups represent none of these concepts. The
 binds each dependency to an exact target. It describes when a publisher can
 promote a channel, export a manifest, or federate a source.
 
-Use `uav:minVersion` and `uav:compatibilityLine` in the existing OPC UA WoT
-Binding namespace for deployment now. Core WoT vocabulary standardization is
+Deployments use `uav:minVersion` and `uav:compatibilityLine` in the
+existing OPC UA WoT Binding namespace. Core WoT vocabulary standardization is
 a separate proposal track, not a prerequisite for operating this design.
 
 ### Problem and boundaries
@@ -920,7 +920,7 @@ separate.
 
 #### D5. Deployable vocabulary and WoT standardization
 
-Use the existing namespace exactly:
+The deployment terms use the existing namespace:
 
 ```json
 {
@@ -962,12 +962,12 @@ Authoring validation and WoT-aware publication detect this structural error
 without retrieving targets. The resolver retains a safety check.
 
 Core-only storage might not inspect document internals. Accepting a document
-for storage does not prove its version requirements are well formed. Keep
-exact-pin precedence over selection requirements. Validate document
-structure separately from selecting candidates by floor.
+for storage does not prove its version requirements are well formed. Exact
+pins take precedence over selection requirements. Structural validation is
+separate from floor-based candidate selection.
 
-Upgrade readers before deploying new emitters. Do not duplicate a
-composition or type link for each vocabulary. Doing so can change
+Readers need support before new emitters use the terms. A publisher does
+not duplicate composition or type links for each vocabulary, because duplicate links can change
 composition or introduce ambiguity. A later standardized vocabulary needs
 an explicit conformance and mapping update without rewriting old bytes, pins,
 or `uav` term identities.
@@ -1093,15 +1093,15 @@ expectations against trusted metadata. Existing pin shapes remain accepted.
 
 A bare digest pin is deliberately line-agnostic. If the same bytes occur
 in several revisions, select the highest matching revision under the known
-profile. For a particular revision, use the existing version-ID pin and
-retain its digest for verification. The existing input API accepts a digest
+profile. A caller pins a particular revision by Version ID and retains its
+digest for verification. The existing input API accepts a digest
 or a version ID, not both. A richer stored record is not a new API promise.
 
 Pins override floor, line-selection, sticky-default, and prerelease choice.
 They still require identity, authorization, bytes, and any recorded metadata
 expectations to match. Pinning a parent does not pin its transitive
-dependencies. Preserve records and bytes for every dependency when exact
-replay is needed.
+dependencies. Exact replay depends on the records and bytes for every
+dependency.
 
 This override applies to raw exact retrieval. A publication snapshot instead
 fixes the inputs to compatibility acceptance without overriding the check.
@@ -1131,10 +1131,11 @@ sequence identity. Restore of an old backup cannot resume an old identity
 using a guessed counter: recover authoritative allocation history or
 create a distinct sequence.
 
-Migrate through an offline manifest into a separate endpoint. Inventory
-bytes, roots, IDs, defaults, and origins. Assign new numbers and lines with
-publisher approval. Record explicit source-to-destination paths. Validate
-the destination before discovery cutover. Preserve the source for old pins.
+An operator migrates through an offline manifest into a separate endpoint
+and inventories bytes, roots, IDs, defaults, and origins. The publisher
+approves new numbers and lines. The operator records explicit
+source-to-destination paths, validates the destination before discovery
+cutover, and preserves the source for old pins.
 Rollback changes routing, not history or revision numbers.
 
 #### D9. Implementation responsibilities
@@ -1197,8 +1198,8 @@ The presence of a selector in a NodeSet does not demonstrate its enforcement.
 
 ### Operating examples and notation
 
-Use one incremental source `https://registry.example`, target
-`urn:example:pump:base`, and history `42/A`, `43/B`, `44/A`.
+The examples share the incremental source `https://registry.example`,
+target `urn:example:pump:base`, and history `42/A`, `43/B`, `44/A`.
 Each number identifies a Version. Each letter abbreviates the line URI in D2.
 Unless stated otherwise, selection is unpinned and the default is not sticky.
 Revision-creation examples state their starting watermark separately.
@@ -1231,9 +1232,9 @@ the revision. D4 associates line, origin, and digest with those exact bytes.
 The stored document digest equals the input digest.
 
 If a root declaration already says B, publication fails with no counter,
-default, or content change. Supply matching metadata or publish another
-authorized document. Do not silently rewrite the document's root line to
-match the metadata.
+default, or content change. The publisher supplies matching metadata or
+publishes another authorized document. It does not silently rewrite the
+document's root line to match the metadata.
 
 #### P03. Create the first revision
 
@@ -1247,7 +1248,7 @@ state, follow P14 rather than assuming the Resource is still empty.
 
 #### P04. Keep a missing or free-form authored version
 
-Publish a TM with no `version.model`, or a TD whose `version.instance` is
+The publisher submits a TM with no `version.model`, or a TD whose `version.instance` is
 `"release-blue"` or `"1.2.0"`, to the incremental endpoint with line A.
 If the watermark is 41, D3 assigns `"42"` with generated origin.
 The authored value and exact bytes remain unchanged.
@@ -1264,8 +1265,8 @@ With watermark 41, publish a TM `version.model: "42"` or TD
 A supplied registry ID has to be `"42"` too.
 
 Publishing authored `"40"` is rejected as a new revision, not inserted into
-history. Explicit recreation of an existing ID follows P15. Use controlled
-initial import into a separate validated endpoint for historical data.
+history. Explicit recreation of an existing ID follows P15. Historical
+data enters a separate validated endpoint through controlled initial import.
 Omitting the supplied Registry ID does not let a lower canonical authored
 integer bypass the watermark.
 
@@ -1316,7 +1317,8 @@ revision with A rather than attaching A retroactively to 42.
 
 #### P10. Detect declaration disagreement
 
-Submit root line A with metadata line B. D4 compares the absolute URIs and
+The publisher submits root line A with metadata line B. D4 compares the
+absolute URIs and
 rejects the operation before committing. No Version, counter advancement,
 or default change is reported as successful.
 
@@ -1330,7 +1332,7 @@ Attempt to patch revision 42/A to B, or attach A to a previously line-less
 revision. D4 fixes each revision's line value, including its absence, at
 creation. A later selection-metadata patch fails.
 
-Publish the desired bytes as a new revision with the intended line.
+The publisher stores the desired bytes as a new revision with the intended line.
 Existing pins retain the original declaration or its absence. If a downstream
 provider presents changed metadata against a retained expected line, replay
 validation fails rather than silently updating the consumer's record.
@@ -1338,7 +1340,7 @@ validation fails rather than silently updating the consumer's record.
 If the bytes contain canonical authored integer 42, D3 cannot assign revision
 43 to those same bytes. The author has to advance the authored integer too.
 Immutable external bytes with that value cannot be reclassified in this
-sequence. Retain exact-only access or use a separate sequence. The design
+sequence. The publisher can retain exact-only access or use a separate sequence. The design
 has no override for authored integer assignment.
 
 #### P12. Handle invalid and oversized IDs
@@ -1366,15 +1368,15 @@ Pure assignment calls cannot provide this guarantee.
 #### P14. Recover an unknown anonymous outcome
 
 An upload times out before the publisher receives its assigned revision.
-Use an existing request-status facility first, if available. Otherwise,
-inspect Version history for the submitted digest, line, and metadata.
-Do not inspect only the highest revision: another writer might have
-published a later revision.
+The publisher first uses any existing request-status facility. Otherwise
+it inspects Version history for the submitted digest, line, and metadata.
+The highest revision alone is insufficient because another writer might
+have published later.
 
 D8 distinguishes matching content from request identity. The absence of a
 match is inconclusive while the original request might still commit.
-Reconcile the outcome or deliberately retry while accepting that the same
-content can receive another revision ID. Recovery requires no new idempotency
+The publisher reconciles the outcome or deliberately retries, accepting
+that the same content can receive another revision ID. Recovery requires no new idempotency
 service.
 
 #### P15. Repeat an explicit creation
@@ -1397,8 +1399,8 @@ The storage owner retries ordinary contention through its existing mechanism.
 An unknown commit outcome follows P14.
 
 If the next number exceeds the ID limit, allocation fails without resetting
-the counter. Preserve the old sequence for pins and provision another
-sequence if needed. Deleting history is not a counter-recovery procedure.
+the counter. The operator preserves the old sequence for pins and
+provisions another if needed. Deleting history cannot recover the counter.
 
 ### Consumer workflows
 
@@ -1414,40 +1416,42 @@ does not change the selection. If no A revision exists, resolution returns
 
 #### C02. Require a feature's minimum revision
 
-Add `uav:minVersion: "44"` to the A reference. D6 and D7 select 44/A.
+The consumer adds `uav:minVersion: "44"` to the A reference. D6 and D7
+select 44/A.
 With only 42/A and 43/B, the result is `unsatisfied`, even though B is newer
 than A's first revision.
 
-The floor is scoped to this source sequence. Record the selected origin;
-`"44"` cannot be reused against an unrelated registry counter. Remove or
-lower the floor only when the consumer's feature requirement changes.
+The floor is scoped to this source sequence. The resolver records the
+selected origin because `"44"` cannot be reused against an unrelated Registry
+counter. The consumer removes or lowers the floor only when the feature
+requirement changes.
 
 #### C03. Reject an incomplete requirement
 
-Resolve an incremental target with floor `"42"` but no line. D6 returns
+The consumer resolves an incremental target with floor `"42"` but no line. D6 returns
 `compatibility-required` rather than selecting across possibly incompatible
 lines. A line-A reference with floor `"45"` returns `unsatisfied` in the
 running history.
 
-Add the intended line or explicitly pin a revision. An exact pin identifies
+The caller can supply the intended line or pin a revision. An exact pin identifies
 a revision; it does not establish that the revision belongs to the intended
 line.
 
 #### C04. Distinguish raw retrieval from resolution
 
-Retrieve the Resource normally, then resolve its line-A reference. The first
-operation returns Core's default. D7 returns 44/A unless a sticky default
+The consumer first reads the Resource, then resolves its line-A reference.
+The first operation returns Core's default. D7 returns 44/A unless a sticky default
 restricts it. The results can differ under manual leaf and time ordering.
 
-Use compatible resolution for composition. Under existing disclosure rules,
+Composition uses compatible resolution. Under existing disclosure rules,
 diagnostics identify the operation, profile, and chosen or default revisions.
 A raw GET does not establish that the consumer's line requirement or any
 floor requirement is satisfied.
 
 #### C05. Compose TM targets
 
-Place the line and OPTIONAL floor on a `tm:extends` or `tm:submodel` link,
-or beside an ordinary `tm:ref`. D5 and D6 normalize the requirement without
+The author supplies the line and OPTIONAL floor on a `tm:extends` or
+`tm:submodel` link, or beside an ordinary `tm:ref`. D5 and D6 normalize the requirement without
 changing the operator. D7 selects the containing document before traversing
 an external fragment.
 
@@ -1561,40 +1565,41 @@ to silently relabel that record.
 
 #### C16. Refresh and review a newer dependency
 
-Start from the pinned 42/A record. Perform a new unpinned A resolution and
-obtain 44/A. The caller compares, validates, and activates the new selection
+The caller starts from the pinned 42/A record and obtains 44/A through a
+new unpinned A resolution. The caller compares, validates, and activates the new selection
 through its existing deployment process.
 
-D7 separates refresh from replay. If resolution or validation fails, retain
-the old usable selection record and do not report successful activation. The resolver
+D7 separates refresh from replay. If resolution or validation fails, the
+caller retains the old usable selection record without reporting
+successful activation. The resolver
 defines no deployment transaction and does not decide when a consumer accepts
 an update.
 
 #### C17. Handle unavailable pinned content
 
-Delete or lose revision 42, then attempt its exact replay. D7 reports a
+If revision 42 is deleted or lost, a subsequent exact replay under D7 reports a
 missing target or pin mismatch under the existing error mapping. An
 available 44 does not repair the pin.
 
-Restore authorized exact content from retained storage or export, or explicitly
-refresh and review another revision. A service outage is not interpreted as
+The caller can restore authorized exact content from retained storage or
+export, or explicitly refresh and review another revision. A service outage is not
 permission to weaken identity or digest checks.
 
 #### C18. Reproduce transitive dependencies
 
-Pin a parent whose dependency could otherwise move from 42/A to 44/A.
-Retain the dependency's own record and bytes as C13 describes.
+The caller pins a parent whose dependency could otherwise move from 42/A
+to 44/A. It retains the dependency's record and bytes as C13 describes.
 Replaying only the parent's bytes leaves that dependency unpinned.
 
 D7 applies the same rules to every edge. Missing dependency records or content
-prevent exact offline reproduction. Supply them or perform an explicitly
-unpinned refresh rather than silently combining old and new results.
+prevent exact offline reproduction. The caller supplies them or performs
+an explicitly unpinned refresh rather than combining old and new results.
 
 #### C19. Run offline
 
-Export the selected bytes and per-dependency records with trusted profile,
-line, and source associations. Configure the offline catalog's authority
-through existing deployment policy. D2, D4, and D7 reproduce the selection
+The exporter retains the selected bytes and per-dependency records with
+trusted profile, line, and source associations. Existing deployment policy
+configures the offline catalog's authority. D2, D4, and D7 reproduce the selection
 without an origin network request when all artifacts are present.
 
 A bare document cannot establish a metadata-only line. If metadata or pinned
@@ -1616,7 +1621,8 @@ success. The design prescribes no new cache implementation.
 
 #### C21. Discover deprecation and successors
 
-Browse an old Resource's deprecation and successor information. It can identify
+The consumer reads an old Resource's deprecation and successor
+information. It can identify
 a replacement TM identity or another deployment route, but it is navigation,
 not a candidate in the original source sequence.
 
@@ -1638,22 +1644,22 @@ old record to make it appear to have selected the replacement.
 
 #### A01. Provision one profile
 
-Choose one model profile for an endpoint and configure authorized publishers
-and provider trust. An incremental-only deployment needs one endpoint,
+The operator chooses one model profile for an endpoint and configures
+authorized publishers and provider trust. An incremental-only deployment needs one endpoint,
 not both. D1 fixes the profile before published history exists.
 
-Expose the endpoint's supported read and write operations and profile discovery.
+The endpoint exposes its supported read and write operations and profile discovery.
 Loading a model without the WoT publication adapter does not establish durable
-incremental publication and is not advertised as doing so. Correct
-misconfiguration before activation.
+incremental publication and is not advertised as doing so. The operator
+corrects misconfiguration before activation.
 
 #### A02. Operate both profiles
 
-Keep the existing SemVer endpoint and provision another incremental endpoint,
-each with the same familiar collection names. D1 avoids mixed ordering in
+The operator keeps the existing SemVer endpoint and provisions an
+incremental endpoint with the same collection names. D1 avoids mixed ordering in
 one collection and preserves native SemVer defaults and deletion.
 
-Configure resolver routes to the intended source. This adds deployment
+The operator configures resolver routes to the intended source. This adds deployment
 configuration but does not require separate physical servers. If two routes
 are ambiguous, source selection fails rather than combining their revision
 numbers.
@@ -1662,12 +1668,12 @@ numbers.
 
 Discovery finds two Resources with the same authored ID. The configured
 resolver selects one origin and Resource before D7 compares candidates.
-Record that source with every result.
+The resolver records that source with every result.
 
 D2 prevents a destination's revision 42 from satisfying a source pin merely
 because the numbers match. An unresolved origin ambiguity is an error.
-Correct routing or provide explicit migration mappings. Do not guess by
-publication time.
+The operator corrects routing or provides explicit migration mappings.
+Publication time does not resolve origin ambiguity.
 
 #### A04. Handle unknown profiles or limited adapters
 
@@ -1676,8 +1682,8 @@ history but cannot allocate safely. D1 rejects version-aware selection for
 unknown profiles. D3 rejects publication when an adapter cannot allocate
 safely.
 
-Where the interface supports capability discovery, expose this limitation
-before an upload is attempted. Operators install or configure a compliant
+An interface with capability discovery exposes this limitation before
+an upload. Operators install or configure a compliant
 adapter or use its read-only contract. Neither SemVer fallback nor raw
 retrieval satisfies the requested constrained operation.
 
@@ -1687,24 +1693,23 @@ An operator intentionally makes 42/A the Core sticky default. An A reference
 without a higher floor selects 42 even though 44/A exists. D7 respects that
 explicit operator choice.
 
-Use the existing Core default operation and authorization. Clearing the
+The operator uses Core's existing default operation and authorization. Clearing the
 sticky setting re-enables numeric highest-eligible selection. This changes
 unpinned behavior, not retained exact pins.
 
 #### A06. Diagnose a default conflict
 
 The sticky default is 43/B, while a reference requires A. D7 returns
-`unsatisfied`. It does not silently pick 44/A. Report the requested line and
-any floor, along with the default context, only as permitted by disclosure
-policy.
+`unsatisfied`. It does not silently pick 44/A. The resolver reports the
+requested line, any floor, and default context only as disclosure policy permits.
 
-Resolve by correcting an unintended default, changing the consumer's
-requirement deliberately, or using an exact pin. A global default cannot
+A correction can restore the intended default, deliberately change the
+consumer's requirement, or use an exact pin. A global default cannot
 simultaneously pin several incompatible lines. No per-line pointer is added.
 
 #### A07. Stage a deployment
 
-Keep a multi-line Resource non-sticky for ordinary automatic resolution.
+The operator leaves a multi-line Resource non-sticky for ordinary automatic resolution.
 Different consumer deployments retain their own reviewed pins, such as
 42/A for production and 44/A for a trial.
 
@@ -1724,7 +1729,7 @@ policy needs to support the deployment's rollback objective.
 
 #### A09. Delete a middle ancestor
 
-Delete revision 43 from a manual incremental ancestor tree. Core can make
+When revision 43 is deleted from a manual incremental ancestor tree, Core can make
 its child another root because D1 permits several roots. Line-A numeric
 resolution still chooses retained 44.
 
@@ -1735,7 +1740,7 @@ maintenance.
 
 #### A10. Delete the highest revision
 
-Delete 44 with historical watermark 44. Line-A resolution falls back to
+If 44 is deleted with historical watermark 44, line-A resolution falls back to
 retained 42 when no floor prevents it. A floor of 44 fails. The next successful
 generated publication is 45, not 43 or 44.
 
@@ -1757,41 +1762,41 @@ or recovery protocol.
 
 #### A12. Delete and recreate a Resource
 
-Delete the Resource, then recreate it with the same public origin and Resource
-identity.
+In this example, the operator deletes the Resource and recreates it with
+the same public origin and Resource identity.
 D8 requires a retained allocation tombstone, or a distinct sequence identity
 instead of resetting the old counter to 1.
 
 Old pins remain missing unless their exact content is retained separately.
 Operators cannot make new content satisfy an old pin by recycling its number.
-Document the chosen retention/recreation policy in the deployment.
+The operator documents the deployment's retention and recreation policy.
 
 #### A13. Replicate a preserved sequence
 
-Copy exact bytes, revision IDs, profile, line associations, and logical source
-identity to a replica. D2 permits the replica to serve that established
+Replication copies the exact bytes, revision IDs, profile, line
+associations, and logical source identity. D2 permits the replica to serve that established
 sequence through the configured provider mapping.
 
-Verify digests and metadata rather than allocating fresh local numbers.
+A replica verifies digests and metadata rather than allocating local numbers.
 A replica with incomplete authority information or history cannot establish
 source-equivalent selection. It can serve only the validated subset under its
 supported operation contract.
 
 #### A14. Copy to an independent sequence
 
-Import the same authored document into another registry that allocates
-its own IDs. D2 treats the result as a separate sequence even if authored
-`id` and bytes match. Record the explicit old-to-new mapping.
+An independent import goes to a Registry that allocates its own IDs. D2
+treats the result as a separate sequence even if the authored `id` and
+bytes match. The importer records the explicit old-to-new mapping.
 
 A source floor `"42"` does not automatically mean destination floor `"42"`.
-Cutover therefore requires a routing or mapping review. Alternatively,
-preserve the original sequence as A13 describes. Authored bytes are not changed
+Cutover therefore requires a routing or mapping review. The operator can
+instead preserve the original sequence as A13 describes. Authored bytes are not changed
 to conceal the difference.
 
 #### A15. Export trusted metadata
 
-Export exact documents, records, effective lines, profiles, and source
-associations for C19. The receiving provider is explicitly trusted under
+The exporter retains exact documents, records, effective lines, profiles,
+and source associations for C19. The receiving provider is explicitly trusted under
 the configured publication or catalog authority.
 
 D4 rejects contradictory or untrusted declarations for constrained use.
@@ -1801,8 +1806,8 @@ cannot establish a trusted compatibility line.
 
 #### A16. Operate while the origin is unavailable
 
-Use an authorized replica or complete offline snapshot to replay retained
-pins without contacting the original endpoint. D2 and D7 preserve the
+An authorized replica or complete offline snapshot lets the reader replay
+retained pins without contacting the original endpoint. D2 and D7 preserve the
 logical source and exact bytes through the configured route.
 
 An unpinned request needing unavailable candidate metadata fails because
@@ -1831,21 +1836,21 @@ available to old callers during review.
 
 #### M02. Import an initial history
 
-Create a migration manifest mapping each retained source revision to its
-destination integer, line, and exact bytes. Build a separate destination
-offline, validate uniqueness and declarations, and establish its high-water
-mark.
+The operator creates a migration manifest mapping each retained source
+revision to its destination integer, line, and exact bytes. The operator
+builds the destination separately offline, validates uniqueness and
+declarations, and establishes its high-water mark.
 
 D8 allows controlled initial import without a public runtime mode switch.
-Choose a sticky default explicitly if desired. If import is rejected, the
-partially validated endpoint is not activated. Discard or repair the
-destination without changing source routing.
+An operator that wants a sticky default selects it explicitly. A rejected
+import leaves the destination inactive. The operator discards or repairs
+it without changing source routing.
 
 #### M03. Change profiles through another endpoint
 
-Keep a populated SemVer endpoint unchanged and create an incremental
-destination using M01/M02. Do not strip `0.0.0-` prefixes or infer compatible
-lines from major numbers without publisher review.
+The operator keeps the populated SemVer endpoint unchanged and creates an
+incremental destination under M01/M02. Stripping `0.0.0-` prefixes or
+inferring compatible lines from major numbers requires publisher review.
 
 D1 preserves old model behavior and D2 records origin-scoped mappings.
 The authored target ID can remain stable, but discovery selects one route.
@@ -1853,19 +1858,19 @@ Both endpoints being reachable does not authorize merging their candidates.
 
 #### M04. Cut over and reverse routing
 
-After validation, switch configured discovery and routing to the destination.
+After validation, the operator switches configured discovery and routing to the destination.
 Consumers needing its numeric requirements obtain new records there.
-Preserve the source for existing pins and legacy consumers.
+The operator preserves the source for existing pins and legacy consumers.
 
-D8 makes reversal a routing or activation operation. Restore the source route
-if the destination is unsuitable. Do not renumber destination history.
-Report any removed content that limits rollback.
+D8 makes reversal a routing or activation operation. If the destination
+is unsuitable, the operator restores the source route without renumbering
+destination history and reports any removed content that limits rollback.
 
 #### M05. Roll out the deployment vocabulary
 
-Upgrade readers to accept the existing draft floor forms and the `uav` form
-through one normalizer. Then new authors and emitters use `uav:minVersion`.
-Retain existing stored legacy bytes and their digests.
+Readers first gain support for both the existing draft floor forms and the
+`uav` form through one normalizer. Authors and emitters then use
+`uav:minVersion`. Existing stored legacy bytes and their digests are retained.
 
 D5 excludes duplicating composition or type links as an alias workaround.
 Consumers unable to enforce the extension need an explicit legacy route or
@@ -1876,9 +1881,9 @@ resolution, and stored documents are not silently rewritten.
 
 #### S01. Deploy without waiting for W3C adoption
 
-Publish the `uav` vocabulary, context, and schema updates through the OPC draft
-process and implement the behavior in each resolver that supports it.
-Use the established namespace in xRegistry and provider examples.
+The OPC draft process publishes the `uav` vocabulary, context, and schema
+updates. Each supporting resolver implements the behavior, and xRegistry
+and provider examples use the established namespace.
 
 D5 permits independent implementation. This design does not publish
 vocabulary artifacts or provide resolver support.
@@ -1889,7 +1894,7 @@ A stored SemVer document carries `tm:minVersion` or `td:minVersion`.
 D5 accepts it as a documented compatibility input with its original
 target-kind restrictions and D6 semantics.
 
-Do not rewrite it to `uav` on retrieval or change its digest. Wrong-kind
+Retrieval neither rewrites the term to `uav` nor changes the digest. Wrong-kind
 legacy terms retain `invalid-floor`. New outputs use the deployment terms
 without removing the reader's old input support.
 
@@ -1900,15 +1905,16 @@ or rebinds `uav` to another namespace. D5's authoring/WoT publication checks
 reject the malformed requirement before consumers encounter it.
 
 Resolver validation remains necessary for imported or Core-only-stored
-documents. Follow existing syntax and namespace validation and pin-precedence
-contracts rather than silently choosing one floor. Correct the document
-through a new publication. No first-value-wins rule is defined.
+documents. Resolvers follow existing syntax, namespace validation and
+pin-precedence contracts rather than silently choosing one floor. The
+publisher corrects the document through new publication. There is no
+first-value-wins rule.
 
 #### S04. Adopt a future core vocabulary
 
-If W3C adopts versioning terms, review their actual semantics and define
-an explicit conformance mapping from the deployment extension.
-Do not assume today's proposed names will be final or RDF-equivalent.
+If W3C adopts versioning terms, the transition needs an explicit mapping
+from the deployment extension based on their final semantics.
+The proposed names cannot establish RDF equivalence.
 
 D5 retains old namespace identities, bytes, and pinned documents.
 Readers can gain another validated input form when the mapping is specified.
@@ -2011,16 +2017,16 @@ points. The full catalog also requires fixture and integration evidence or
 a stated caller boundary. The number of listed workflows does not establish
 usability.
 
-Before implementation sign-off:
+Implementation sign-off depends on the following checks:
 
-1. Verify model and profile discovery and counter behavior against the actual
-   upstream reference server. Identify adapter obligations it does not meet.
-2. Locate actual .NET publication owners and persistent state boundaries.
-   Check that adapters reject unsupported writes. A helper function alone
-   does not establish write support.
-3. Verify JSON-LD context, Turtle, schemas, reference parsing, and early
-   diagnostics agree across registries and supporting implementations.
-4. Verify that the generated OPC UA model matches the
+1. The upstream reference server supplies evidence about model and
+   profile discovery, counter behavior, and any unmet adapter obligations.
+2. The review identifies the .NET publication owners and persistent state
+   boundaries and checks that adapters reject unsupported writes. A helper
+   function alone does not establish write support.
+3. Implementations agree on JSON-LD context, Turtle, schemas, reference
+   parsing, and early diagnostics.
+4. The generated OPC UA model matches the
    [D9](#d9-implementation-responsibilities) mapping, with NodeIds
    appended on the `1.1-draft` track.
 

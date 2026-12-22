@@ -225,9 +225,7 @@ def interpret_transcript(
                 code = "unsupported_operation"
             elif error_name == "unsupported_specversion":
                 code = "unsupported_version"
-            elif was_page:
-                code = "inconsistent_snapshot"
-            elif status == 404 and core_error == CORE_NOT_FOUND:
+            elif not was_page and status == 404 and core_error == CORE_NOT_FOUND:
                 code = "not_found"
             else:
                 code = "unavailable"

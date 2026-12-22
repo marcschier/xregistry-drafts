@@ -9,6 +9,7 @@ from urllib.parse import parse_qsl, unquote, urldefrag, urljoin, urlsplit
 
 import jsonschema
 import pytest
+from rfc3986_validator import validate_rfc3986
 
 from workingdrafts.models.wot.tests.resolution import check_vectors
 from workingdrafts.publication.tools.publication_examples import (
@@ -187,10 +188,16 @@ def test_present_invalid_implicit_model_floor_returns_invalid_version(model):
     )
 
 
-def test_null_implicit_model_floor_preserves_ambiguous_floor_precedence():
+@pytest.mark.parametrize("both_explicit", [False, True])
+def test_invalid_type_link_precedes_floor_validation(both_explicit):
     target = "urn:example:pump-model:v1"
+    links = [{"target": target}, {"target": "urn:example:controller-model:v1"}]
+    if both_explicit:
+        for link in links:
+            link["minVersion"] = "1.0.0"
+    reference = {"kind": "type", **links[0]}
     check_vectors.check_case(
-        "null-implicit-model-floor-ambiguous",
+        "invalid-type-link-precedes-floor-validation",
         {
             "registry": [
                 {
@@ -206,17 +213,39 @@ def test_null_implicit_model_floor_preserves_ambiguous_floor_precedence():
                     ],
                 }
             ],
-            "reference": {"kind": "type", "target": target},
+            "reference": reference,
             "document": {
                 "version.model": None,
-                "typeLinks": [
-                    {"target": target},
-                    {"target": "urn:example:controller-model:v1"},
-                ],
+                "typeLinks": links,
             },
-            "expect": {"error": "ambiguous-floor"},
+            "expect": {"error": "invalid-type-link"},
         },
     )
+
+
+@pytest.mark.parametrize(
+    ("duplicate", "pin", "expected"),
+    [
+        (True, {"digest": "bad"}, "ambiguous-resource"),
+        (False, {"digest": "bad"}, "invalid-pin"),
+        (False, {"digest": "sha256:" + "1" * 64, "versionid": "1.0.0"}, "invalid-pin"),
+        (False, {"digest": "sha256:" + "1" * 64}, "pin-mismatch"),
+    ],
+)
+def test_replay_checks_resource_scope_then_pin(duplicate, pin, expected):
+    resource = {
+        "wotid": "urn:example:pump:v1",
+        "versions": [{"versionid": "1.0.0", "contentdigest": "sha256:" + "0" * 64}],
+    }
+    candidates = [resource, {**resource, "wotid": "urn:example:Pump:v1"}]
+    if duplicate:
+        candidates.append(deepcopy(resource))
+    with pytest.raises(check_vectors.OutcomeError, match=f"^{expected}$"):
+        check_vectors.resolve({
+            "registry": candidates,
+            "reference": {"kind": "ref", "target": resource["wotid"]},
+            "pin": pin,
+        })
 
 
 def test_authored_semver_version_id_remains_core_length_limited():
@@ -290,7 +319,12 @@ def test_closure_shape_still_requires_the_href_member():
         jsonschema.validate(example, SCHEMA)
 
 
-def _classify_captured_reference(href, base, operator, identities):
+def _classify_captured_reference(href, base, operator, identities, *, td=None):
+    if td is not None and "base" in td:
+        base = td["base"]
+    match = validate_rfc3986(base, rule="URI") if isinstance(base, str) else None
+    if match is None or match.end() != len(base) or "#" in base:
+        raise ValueError("Invalid reference base.")
     resolved = urldefrag(urljoin(base, href)).url
     if operator in {"tm:ref", "td:ref"} and resolved == urldefrag(base).url:
         return "document-local", None, None
@@ -315,6 +349,34 @@ def _classify_captured_reference(href, base, operator, identities):
     if expected_kind is None or kind != expected_kind:
         raise ValueError("The captured Resource kind does not match the operator.")
     return "dependency", resource, version
+
+
+@pytest.mark.parametrize(
+    ("td", "expected"),
+    [
+        ({"base": "https://author.example/things/"}, "/thingmodelgroups/acme/thingmodels/authored"),
+        ({}, "/thingmodelgroups/acme/thingmodels/captured"),
+        ({"base": None}, None),
+    ],
+)
+def test_closure_uses_embedded_td_base_before_captured_association(td, expected):
+    captured_base = "https://capture.example/things/"
+    identities = [
+        {
+            "uri": f"https://{host}.example/things/pump",
+            "identity_type": "document-view",
+            "kind": "thingmodel",
+            "resource": f"/thingmodelgroups/acme/thingmodels/{name}",
+        }
+        for host, name in (("author", "authored"), ("capture", "captured"))
+    ]
+    if expected is None:
+        with pytest.raises(ValueError, match="Invalid reference base"):
+            _classify_captured_reference("pump", captured_base, "type", identities, td=td)
+    else:
+        assert _classify_captured_reference(
+            "pump", captured_base, "type", identities, td=td,
+        ) == ("dependency", expected, None)
 
 
 @pytest.mark.parametrize(
@@ -550,14 +612,18 @@ def _identity_descriptor(raw):
     }
 
 
-def _read_closure_identity_artifact(manifest, read_document):
-    extension = IDENTITY_SCHEMA["$id"]
+def _read_required_closure_artifact(manifest, read_document, schema):
+    extension = schema["$id"]
     descriptor = manifest.get("extensions", {}).get(extension)
     if descriptor is None or extension not in manifest.get("requiredExtensions", []):
-        raise ValueError("The WoT document identity extension is missing or not required.")
+        raise ValueError("The WoT closure artifact is missing or not required.")
     artifact = json.loads(checked_bytes(descriptor, read_document))
-    jsonschema.validate(artifact, IDENTITY_SCHEMA)
+    jsonschema.validate(artifact, schema)
     return artifact
+
+
+def _read_closure_identity_artifact(manifest, read_document):
+    return _read_required_closure_artifact(manifest, read_document, IDENTITY_SCHEMA)
 
 
 @pytest.mark.parametrize("presence", ["missing", "unmarked", "required"])
@@ -575,6 +641,17 @@ def test_closure_requires_identity_artifact_even_when_empty(presence):
     else:
         with pytest.raises(ValueError, match="missing or not required"):
             _read_closure_identity_artifact(manifest, lambda _: pytest.fail("Unexpected read"))
+
+
+def test_closure_document_requires_its_own_required_marker():
+    raw = json.dumps(EXAMPLE).encode()
+    extension = SCHEMA["$id"]
+    manifest = {
+        "extensions": {extension: _identity_descriptor(raw)},
+        "requiredExtensions": [IDENTITY_SCHEMA["$id"]],
+    }
+    with pytest.raises(ValueError, match="missing or not required"):
+        _read_required_closure_artifact(manifest, lambda _: pytest.fail("Unexpected read"), SCHEMA)
 
 
 @pytest.mark.parametrize("operator", ["type", "tm:ref"])
