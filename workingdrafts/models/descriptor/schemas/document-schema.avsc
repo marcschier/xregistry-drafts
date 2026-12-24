@@ -139,16 +139,12 @@
             },
             {
               "name": "Extensions",
-              "type": [
-                "null",
-                {
-                  "type": "map",
-                  "name": "ExtensionsType",
-                  "default": {},
-                  "values": "io.xregistry.GenericRecord"
-                }
-              ],
-              "default": null
+              "type": {
+                "type": "map",
+                "name": "ExtensionsType",
+                "default": {},
+                "values": "io.xregistry.GenericRecord"
+              }
             },
             {
               "name": "descriptors",
@@ -416,35 +412,23 @@
                                 "default": null
                               },
                               {
-                                "type": [
-                                  "null",
-                                  "string"
-                                ],
+                                "type": "string",
                                 "doc": "Absolute fragment-free identity URI of the described entity; stable across retained Versions",
-                                "name": "entityid",
-                                "default": null
+                                "name": "entityid"
                               },
                               {
-                                "type": [
-                                  "null",
-                                  "string"
-                                ],
+                                "type": "string",
                                 "doc": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
-                                "name": "entitytype",
-                                "default": null
+                                "name": "entitytype"
                               },
                               {
                                 "name": "Extensions",
-                                "type": [
-                                  "null",
-                                  {
-                                    "type": "map",
-                                    "name": "ExtensionsType",
-                                    "default": {},
-                                    "values": "io.xregistry.GenericRecord"
-                                  }
-                                ],
-                                "default": null
+                                "type": {
+                                  "type": "map",
+                                  "name": "ExtensionsType",
+                                  "default": {},
+                                  "values": "io.xregistry.GenericRecord"
+                                }
                               }
                             ]
                           }

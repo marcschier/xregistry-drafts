@@ -1068,6 +1068,168 @@
         ]
       }
     },
+    "/descriptorgroups/{groupid}/descriptors/{resourceid}$details": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/groupid"
+        },
+        {
+          "$ref": "#/components/parameters/resourceid"
+        },
+        {
+          "$ref": "#/components/parameters/specversion"
+        },
+        {
+          "$ref": "#/components/parameters/inline"
+        },
+        {
+          "$ref": "#/components/parameters/filter"
+        },
+        {
+          "$ref": "#/components/parameters/doc"
+        }
+      ],
+      "get": {
+        "operationId": "getDescriptorgroupDescriptorDetails",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Gets the resource metadata view (the $details view). (See spec: Retrieving a Resource as Metadata and Doc)",
+        "responses": {
+          "200": {
+            "description": "The resource metadata document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/descriptor"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "put": {
+        "summary": "Create or update resource metadata",
+        "operationId": "putDescriptorgroupDescriptorDetails",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Creates or updates the resource through its xRegistry metadata view. The $details suffix selects the metadata; when the resource type has 'hasdocument' false the suffix is optional and the bare path behaves identically. An epoch guard travels in the JSON body, not in a header or the query string. (See spec: Resource Metadata vs Resource Document)",
+        "requestBody": {
+          "description": "The xRegistry metadata of the resource.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/descriptorWriteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated resource metadata document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/descriptor"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create or update a version through the resource metadata view",
+        "operationId": "postDescriptorgroupDescriptorDetails",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Creates or updates a single version of the resource through its xRegistry metadata view. The body is a version serialization; resource-level read-only attributes such as 'versionscount' MAY be present and MUST be silently ignored. (See spec: Creating or Updating Entities)",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "setdefaultversionid",
+            "description": "Specifies the versionid to be set as the default version. (See spec: Default Version of a Resource)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ],
+        "requestBody": {
+          "description": "The xRegistry metadata of the version to create or update.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/descriptorResourceVersionWriteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The created or updated version metadata document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/descriptorVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
     "/descriptorgroups/{groupid}/descriptors/{resourceid}": {
       "parameters": [
         {
@@ -1078,6 +1240,15 @@
         },
         {
           "$ref": "#/components/parameters/specversion"
+        },
+        {
+          "in": "query",
+          "name": "meta",
+          "description": "If true, operate on the resource metadata sub-object (see spec: Resource Metadata vs Resource Document).",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
         },
         {
           "in": "query",
@@ -1103,10 +1274,10 @@
         "tags": [
           "Resource"
         ],
-        "description": "Retrieves the Resource metadata.",
+        "description": "Gets the resource (default version). Supports $details view via the 'doc' query parameter. (See spec: Retrieving a Resource and Retrieving a Resource as Metadata)",
         "responses": {
           "200": {
-            "description": "The Resource metadata.",
+            "description": "The resource.",
             "headers": {
               "Content-Location": {
                 "description": "Permalink location of the returned version.",
@@ -1143,7 +1314,7 @@
         "tags": [
           "Resource"
         ],
-        "description": "Creates or replaces the Resource metadata.",
+        "description": "Creates or updates a resource. Epoch guards belong in JSON metadata for metadata-view writes or in the xRegistry-epoch header for document-view writes, not in the query string. Resource Meta guards use meta.epoch in Resource metadata; they are distinct from the selected Version's epoch.",
         "parameters": [
           {
             "$ref": "#/components/parameters/inline"
@@ -1169,8 +1340,7 @@
                 "$ref": "#/components/schemas/descriptorWriteInput"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -1222,7 +1392,7 @@
       },
       "post": {
         "summary": "Post new resource version",
-        "description": "Creates a Version using the supplied metadata.",
+        "description": "Creates a new version of the resource. If the resource does not exist, it is created at version 1; if it exists, the new version is created (default version may be updated using setdefaultversionid). (See spec: Creating or Updating Resources and Versions, Default Version of a Resource)",
         "operationId": "postDescriptorgroupDescriptor",
         "tags": [
           "Resource"
@@ -1261,8 +1431,7 @@
                 "$ref": "#/components/schemas/descriptorResourceVersionWriteInput"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1270,7 +1439,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/descriptorVersion"
+                  "$ref": "#/components/schemas/descriptor"
                 }
               }
             }
@@ -1321,88 +1490,6 @@
         "responses": {
           "204": {
             "description": "Resource deleted successfully."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        }
-      },
-      "patch": {
-        "operationId": "patchDescriptorgroupDescriptor",
-        "tags": [
-          "Resource"
-        ],
-        "description": "Applies a Core metadata PATCH to the Resource. Omit unchanged attributes; use null to remove or reset an attribute where Core permits.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
-            "$ref": "#/components/parameters/ignore"
-          }
-        ],
-        "requestBody": {
-          "description": "The resource document or xRegistry metadata (depending on URL suffix $details).",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/descriptorPatchInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The updated resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/descriptor"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "The created resource.",
-            "headers": {
-              "Location": {
-                "description": "The self URL of the newly created resource.",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "format": "uri-reference"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/descriptor"
-                }
-              }
-            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1597,6 +1684,16 @@
           "$ref": "#/components/parameters/versionid"
         },
         {
+          "in": "query",
+          "name": "meta",
+          "description": "If true, operate on version metadata view ($details).",
+          "required": false,
+          "allowEmptyValue": true,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "$ref": "#/components/parameters/specversion"
         },
         {
@@ -1614,10 +1711,10 @@
         "tags": [
           "ResourceVersion"
         ],
-        "description": "Retrieves the Version metadata.",
+        "description": "Gets a specific version of a resource. Returns either the document (if not $details) or the metadata view. (See spec: Retrieving a Version and Retrieving a Version as Metadata)",
         "responses": {
           "200": {
-            "description": "The Version metadata.",
+            "description": "The resource version.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1665,170 +1762,6 @@
         "responses": {
           "204": {
             "description": "Version deleted successfully."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        }
-      },
-      "put": {
-        "operationId": "putDescriptorgroupDescriptorVersion",
-        "tags": [
-          "ResourceVersion"
-        ],
-        "description": "Creates or replaces the Version metadata.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
-            "$ref": "#/components/parameters/ignore"
-          }
-        ],
-        "requestBody": {
-          "description": "The resource document or xRegistry metadata (depending on URL suffix $details).",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/descriptorVersionWriteInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The Version metadata.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/descriptorVersion"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "The created resource.",
-            "headers": {
-              "Location": {
-                "description": "The self URL of the newly created resource.",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "format": "uri-reference"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/descriptorVersion"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          }
-        }
-      },
-      "patch": {
-        "operationId": "patchDescriptorgroupDescriptorVersion",
-        "tags": [
-          "ResourceVersion"
-        ],
-        "description": "Applies a Core metadata PATCH to the Version. Omit unchanged attributes; use null to remove or reset an attribute where Core permits.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
-            "$ref": "#/components/parameters/ignore"
-          }
-        ],
-        "requestBody": {
-          "description": "The resource document or xRegistry metadata (depending on URL suffix $details).",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/descriptorVersionPatchInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The Version metadata.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/descriptorVersion"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "The created resource.",
-            "headers": {
-              "Location": {
-                "description": "The self URL of the newly created resource.",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "format": "uri-reference"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/descriptorVersion"
-                }
-              }
-            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -2537,7 +2470,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
           },
           "entitytype": {
@@ -2674,7 +2611,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
           },
           "entitytype": {
@@ -3400,7 +3341,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions",
             "nullable": true
           },
@@ -3518,7 +3463,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions",
             "nullable": true
           },
@@ -3667,7 +3616,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions",
             "nullable": true
           },
@@ -3809,7 +3762,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions",
             "nullable": true
           },
@@ -3958,7 +3915,11 @@
           },
           "entityid": {
             "type": "string",
-            "format": "uri-reference",
+            "format": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
+            "not": {
+              "pattern": "[#\\s]"
+            },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions",
             "nullable": true
           },

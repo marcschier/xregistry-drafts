@@ -22,7 +22,7 @@
           "attributes": {
             "entityid": {
               "name": "entityid",
-              "type": "uri",
+              "type": "uriabsolute",
               "matchversions": true,
               "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
             },

@@ -1,7 +1,7 @@
 # Descriptor Registry Service - Version 1.0-rc4
 
 <!-- words: describedby descriptorid entityid entitytype -->
-<!-- words: OpenUSD opc ua GenericRecord hasdocument standalone -->
+<!-- words: OpenUSD opc ua hasdocument standalone uriabsolute -->
 
 See the [specification](spec.md), [model](model.json) and
 [design rationale](design/design.md). This working draft maps the portable
@@ -24,21 +24,25 @@ asset, an actor and a telemetry stream. The stream uses the same Thing
 Description and writer properties as the
 [Version response example](spec.md#6-examples).
 
-Generated [JSON Schema](schemas/document-schema.json),
+The working-draft generator discovers [model.json](model.json) and writes
+[JSON Schema](schemas/document-schema.json),
 [JSON Structure](schemas/document-schema.struct.json),
 [Avro](schemas/document-schema.avsc) and [OpenAPI](schemas/openapi.json)
-describe the Registry model. The wildcard attribute permits extension
-properties; the projections do not enforce the rules of those extensions.
-[Descriptor constraints](schema-constraints.json) supplement the generated
-JSON Schema for Resource and Version metadata. Enable URI format validation
-to check full URI syntax. The `entitytype` string can contain a URI fragment;
-`entityid` cannot. The
-[publication checks](spec.md#7-validation-and-failure-handling) also cover
-identity across Versions, extension rules and the linked representations
-needed for the intended use.
+to `schemas`. These generated files describe selected Registry metadata.
+The model and specification govern where the generated files differ:
 
-Avro uses GenericRecord encoding for wildcard values and encodes
-absent OPTIONAL model attributes as null. OpenAPI describes JSON metadata
-operations for this Resource.
+- JSON Schema and OpenAPI use `uriabsolute` from the model to constrain
+  `entityid`. Enable URI format validation to check the full syntax.
+  Check the [identity rules](spec.md#44-entityid-and-entitytype-attributes)
+  separately: `entitytype` is a URI string that can include a fragment and
+  requires `entityid` on the same Version.
+- The Avro Version record does not represent the absence of the OPTIONAL
+  `entityid` and `entitytype` attributes.
+- OpenAPI includes a redundant `$details` path and omits some metadata
+  writes. See [Retrieval and Publication](spec.md#5-retrieval-and-publication)
+  for the metadata-only operations.
+
+The [publication checks](spec.md#7-validation-and-failure-handling) also
+cover identity across Versions, extension rules and linked representations.
 
 [CE]: https://github.com/cloudevents/spec/blob/71ff3feb715c1b4fec8ef2b7e647ae1fa4b13089/cloudevents/extensions/descriptor.md

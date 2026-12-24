@@ -3,7 +3,7 @@
 <!-- words: descriptorgroup descriptorgroups descriptorgroupid -->
 <!-- words: descriptorgroupsurl descriptorgroupscount descriptorid -->
 <!-- words: descriptorsurl descriptorscount entityid entitytype -->
-<!-- words: describedby matchversions modelversion -->
+<!-- words: describedby matchversions modelversion uriabsolute -->
 <!-- words: thingdescription thingdescriptiongroups thingdescriptions -->
 <!-- words: usdasset usdassetgroups usdassets opcua -->
 <!-- words: opcuapublisherid opcuadatasetwriterid opcuadatasetwritername -->
@@ -130,7 +130,7 @@ Core [collection rules][Core collections] govern inlining and counts.
           "versionid": "<STRING>",
           "isdefault": true,
           "documentation": "<URL>", ?
-          "entityid": "<URI>", ?
+          "entityid": "<URIABSOLUTE>", ?
           "entitytype": "<STRING>", ?
           # Other Descriptor properties appear at this level.
           "metaurl": "<URL>",
@@ -224,8 +224,8 @@ meaning and validity of nested values.
 ### 4.4. `entityid` and `entitytype` Attributes
 
 The Version's OPTIONAL `entityid` identifies the described entity. Its
-value MUST be a nonempty [absolute URI][absolute URI] without a fragment.
-URNs are permitted.
+Core type is [`uriabsolute`][Core types]. Its value MUST be a nonempty
+[absolute URI][absolute URI] without a fragment. URNs are permitted.
 
 The Version's OPTIONAL `entitytype` describes the entity's type under an
 applicable vocabulary. If `entitytype` is present, the same Version MUST
@@ -532,6 +532,7 @@ policy.
 [Core notation]: ../../../core/spec.md#notational-conventions
 [Core specversion]: ../../../core/spec.md#specversion-attribute
 [Core collections]: ../../../core/spec.md#collections-in-api-view
+[Core types]: ../../../core/spec.md#data-types
 [Core attributes]: ../../../core/spec.md#attributes
 [Core extensions]: ../../../core/spec.md#extensions
 [Core documentation]: ../../../core/spec.md#documentation-attribute
