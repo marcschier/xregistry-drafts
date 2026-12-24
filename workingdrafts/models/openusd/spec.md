@@ -1076,10 +1076,8 @@ apply [across Registries][Descriptor links].
 
 Consumers MUST apply their authorization and retrieval policies to linked
 assets and dependencies. [Descriptor security][Descriptor security] governs
-access to linked representations. Under the [Descriptor failure
-rules][Descriptor checks], the Consumer MUST distinguish an unavailable
-REQUIRED linked representation from one that is present but invalid.
-In either case the Consumer MUST NOT report successful interpretation.
+access to linked representations. The [Descriptor validation
+rules][Descriptor checks] apply to REQUIRED linked representations.
 
 Descriptor and asset versioning are independent. Selecting a fixed asset
 Version does not select Versions of its dependencies. If the Consumer

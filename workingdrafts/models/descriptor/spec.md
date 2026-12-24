@@ -274,7 +274,7 @@ or invalid, if `entityid` is missing or invalid, or if `source` is invalid.
 
 The applicable extension or the Consumer determines whether and how to
 report the comparison result and whether to continue. When the Consumer
-uses the same Descriptor to interpret the event, the reporting requirements
+uses the same Descriptor to interpret the event, the validation rules
 in [Section 7](#7-validation-and-failure-handling) also apply.
 
 ## 5. Retrieval and Publication
@@ -402,9 +402,8 @@ the entity association, which require a new Resource after publication.
 Under Core's [`maxversions` rules][Core maxversions], `0` permits the
 Registry to prune non-default Versions at any time. A fixed Version URL
 does not guarantee availability. Consumers SHOULD bound cache freshness
-when using a Descriptor Resource URL. If a selected historical Version is
-unavailable, the Consumer MUST report that it could not retrieve that
-Version and MUST NOT substitute another Version.
+when using a Descriptor Resource URL. The Consumer MUST NOT substitute
+another Version if the selected historical Version is unavailable.
 
 ### 5.4. Publishing Descriptors and Linked Resources
 
@@ -496,11 +495,9 @@ succeeded.
    representation. The Consumer uses the supplied URLs subject to the
    [policies in Section 8](#8-security).
 
-The Consumer MUST report unsuccessful Descriptor retrieval separately
-from a retrieved but invalid Descriptor. It MUST also distinguish an
-unavailable REQUIRED linked representation from one that is present but
-invalid. The Consumer MUST NOT report successful interpretation in any
-of the following cases:
+Successful interpretation using the Descriptor requires all four checks
+to succeed. The application decides whether and how to report failures.
+The following examples are informative.
 
 | Failure | Example |
 | --- | --- |

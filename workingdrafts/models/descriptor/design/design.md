@@ -64,8 +64,8 @@ requires a new Resource.
 
 Replay needs retained Descriptors and retained linked content. A Registry
 Version URL alone cannot preserve content at another origin or establish
-its authenticity. A Consumer reports an unavailable historical Version
-without substituting another Version.
+its authenticity. If a selected historical Version is unavailable, the
+Consumer does not substitute another Version.
 
 Metadata writes follow Core replacement and `PATCH` rules. A `PATCH` that
 supplies a new `thingdescription` replaces the property rather than merging
