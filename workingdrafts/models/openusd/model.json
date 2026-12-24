@@ -12,7 +12,7 @@
         "rootlayer": {
           "name": "rootlayer",
           "type": "string",
-          "description": "The assetidentifier of the single default Version marked RootLayer in a Group published for composition"
+          "description": "The assetidentifier of the root layer. For composition, exactly one member Resource's default Version has assetkind RootLayer"
         },
         "*": {
           "name": "*",
@@ -50,7 +50,7 @@
               "name": "assetidentifier",
               "type": "string",
               "required": true,
-              "description": "Stable Group-relative identity of the Resource. Layer-relative paths use the referring layer's location in the Group's logical layout. The usdassetid is assigned from this exact value"
+              "description": "Exact identifier shared by all Versions of the Resource in this Group. The Publisher uses the logical Group layout for relative paths and preserves absolute paths and URIs. The Registry assigns usdassetid from this value"
             },
             "assetkind": {
               "name": "assetkind",
@@ -70,7 +70,7 @@
                 "Manifest"
               ],
               "strict": true,
-              "description": "The role of this artifact in the composition closure. In a Group published for composition, exactly one Resource's default Version is RootLayer"
+              "description": "The Version's role in the composition closure. In a Group published for composition, exactly one member Resource's default Version has assetkind RootLayer"
             },
             "dependson": {
               "name": "dependson",
@@ -78,12 +78,12 @@
               "item": {
                 "type": "string"
               },
-              "description": "Group-relative identifiers of directly referenced artifacts, in authored order; an available package member need not have a separate Resource"
+              "description": "Direct dependencies in this Group, in authored order. An empty array declares no direct dependencies; omission makes no declaration. An available package member need not have a separate Resource"
             },
             "digest": {
               "name": "digest",
               "type": "string",
-              "description": "Lower-case hexadecimal digest of the document bytes at the Version's documenturl"
+              "description": "Lower-case hexadecimal digest of the Version's exact document bytes: package bytes for a package, extracted member bytes for a separately published member"
             },
             "digestalg": {
               "name": "digestalg",
@@ -94,7 +94,7 @@
                 "Sha512"
               ],
               "strict": true,
-              "description": "The Publisher supplies the algorithm with digest. A Consumer uses Sha256 if received metadata has a digest but omits digestalg"
+              "description": "The Publisher supplies digestalg with digest. When verifying a digest, the Consumer defaults to Sha256 if digestalg is omitted or null. An invalid algorithm prevents use of the artifact"
             },
             "*": {
               "name": "*",
@@ -109,7 +109,7 @@
       "singular": "usdschemaplugingroup",
       "modelversion": "1.0-rc4",
       "modelcompatiblewith": "https://xregistry.io/xreg/domains/openusd/specs/model.json",
-      "description": "An OpenUSD codeless schema plugin. The Group name is the manifest's plugin name; the Group ID is its symbolic identifier. A Group published for registration makes the default manifest and generated schema available",
+      "description": "A codeless schema plugin. For registration exactly one default Version supplies the manifest and one supplies the generated schema. The Group name is Plugins[0].Name from that manifest and the Group ID is assigned from that name",
 
       "attributes": {
         "*": {
@@ -148,7 +148,7 @@
               "name": "assetidentifier",
               "type": "string",
               "required": true,
-              "description": "Stable Group-relative identity of the Resource. Layer-relative paths use the referring layer's location in the Group's logical layout. The usdassetid is assigned from this exact value"
+              "description": "Exact identifier shared by all Versions of the Resource in this Group. The Publisher uses the logical Group layout for relative paths and preserves absolute paths and URIs. The Registry assigns usdassetid from this value"
             },
             "assetkind": {
               "name": "assetkind",
@@ -176,12 +176,12 @@
               "item": {
                 "type": "string"
               },
-              "description": "Group-relative identifiers of directly referenced artifacts, in authored order; an available package member need not have a separate Resource"
+              "description": "Direct dependencies in this Group, in authored order. An empty array declares no direct dependencies; omission makes no declaration. An available package member need not have a separate Resource"
             },
             "digest": {
               "name": "digest",
               "type": "string",
-              "description": "Lower-case hexadecimal digest of the document bytes at the Version's documenturl"
+              "description": "Lower-case hexadecimal digest of the Version's exact document bytes: package bytes for a package, extracted member bytes for a separately published member"
             },
             "digestalg": {
               "name": "digestalg",
@@ -192,7 +192,7 @@
                 "Sha512"
               ],
               "strict": true,
-              "description": "The Publisher supplies the algorithm with digest. A Consumer uses Sha256 if received metadata has a digest but omits digestalg"
+              "description": "The Publisher supplies digestalg with digest. When verifying a digest, the Consumer defaults to Sha256 if digestalg is omitted or null. An invalid algorithm prevents use of the artifact"
             },
             "*": {
               "name": "*",

@@ -16,8 +16,9 @@
 <!-- words: plant turbine addressspace assetcontainergroups disambiguator -->
 <!-- words: federatable interoperate opc schemaplugin schemaplugingroups ua -->
 <!-- words: userinfo affordance documenturl ancestorid -->
-<!-- words: pxr rst sdf subpaths usdfileformat utils -->
-<!-- words: strictvalidation validatecompatibility validateformat -->
+<!-- words: pxr rst sdf subpaths assetpath layerutils csv hh -->
+<!-- words: ximportresources versionmode strictvalidation -->
+<!-- words: validatecompatibility validateformat -->
 <!-- words: academysoftwarefoundation pixaranimationstudios -->
 
 ## Abstract
@@ -80,8 +81,8 @@ that make up an [OpenUSD][OpenUSD] scene: **layers** (`.usda`, `.usdc`,
 Consumer about vendor-defined prim types.
 
 USD itself deliberately says nothing about where assets live. A layer refers
-to another asset by writing an **asset identifier** between `@` characters
-(for example `@./pump.usda@`) and delegates the job of turning that string into
+to another asset by an **asset identifier** (for example, `@./pump.usda@`
+in a text layer) and delegates the job of turning that value into
 retrievable bytes to an **asset resolver**. Every deployment therefore invents
 its own answer: a file share, an object store, a version-control checkout, a
 vendor asset service. Those answers do not interoperate, and none of them
@@ -91,10 +92,10 @@ at*.
 
 An OpenUSD Artifact Registry describes which artifacts make up a scene,
 lets Consumers verify retrieved bytes and find revisions and their lineage,
-and can point to artifacts hosted by another registry. Because it is an
-xRegistry document store, a Consumer can retrieve an artifact by URL without
-knowing xRegistry. An existing USD asset resolver can use those URLs without
-changes to the authored scene.
+and can point to artifacts hosted by another Registry. A Consumer can
+retrieve an artifact by its document URL without knowing xRegistry.
+An asset resolver can map authored paths to those URLs without changing
+the scene.
 
 ### 1.1. Artifacts and Asset Containers
 
@@ -134,47 +135,39 @@ An OPC UA binding for this model is outside the scope of this specification.
 
 ### 1.3. Versioning
 
-A USD layer does not supply the Registry's `versionid`. Core's
-[Version IDs][xRegistry version-ids] govern assignment, and the Version's
-[`ancestorid`][xRegistry ancestorid] records lineage. Increasing integer IDs
-are Core's default server assignment algorithm, not a requirement for every
-Version ID.
+A USD layer does not supply the Version's `versionid`. Core's
+[Version IDs][xRegistry version-ids] govern assignment. The Version's
+[`ancestorid`][xRegistry ancestorid] records lineage.
 
 The **asset identifier binds to the Resource, not to the Version.** All
-Versions of one `usdasset` share one `assetidentifier` and one `usdassetid`.
-Each Version has its own `versionid`. Artifact bytes and Version metadata,
-such as `digest` when present, can vary. Because the asset identity belongs
-to the Resource, an authored `@...@` reference does not need to change when
-the Publisher publishes a new Version of the artifact.
+Versions of one `usdasset` Resource carry the same `assetidentifier` and
+the Resource's `usdassetid`. Each Version has its own `versionid`. The
+artifact bytes and the Version's `digest`, if present, can change without
+changing references to that asset.
 
 For the same reason a `usdassetid` MUST NOT be derived from the artifact's
 bytes. A Resource is the umbrella over its Versions, so an id computed from a
 document would change on every revision and split one logical artifact into a
-new Resource each time. The Version records a content hash in `digest`,
-when present ([Section 4.2](#42-usd-asset-resources)). The Resource's
-`usdassetid` is assigned from the stable `assetidentifier` under
-[Section 5.1.1](#511-the-symbolic-identifier-construction).
+new Resource each time. [Section 5.1](#51-asset-identifiers-and-xids)
+defines the relationship between the asset identifier, the Resource ID
+and the `xid`.
 
 A Resource URL without a Version ID selects the Resource's
 [default Version][xRegistry default Version], which need not be the newest.
-A Consumer MUST NOT use a Version `xid` as an asset identifier.
-
-If a change violates the Resource's Meta entity
-[`compatibility`][xRegistry compatibility] policy, the Publisher MUST
-publish the changed artifact under a new Resource rather than add a
-Version to the old one. If the Registry detects a compatibility violation
-when processing a Version write, it rejects the write under Core's
-[compatibility validation rules][xRegistry validatecompatibility].
+[Section 4.2](#42-usd-asset-resources) describes Version selection and
+when a change requires a new Resource.
 
 ### 1.4. Document Store
 
-The OpenUSD Artifact Registry serves artifact documents separately from their
-metadata. Core's [`hasdocument` aspect][xRegistry hasdocument] is `true`
-for `usdasset` Resources. The selected Version's Core
-[`documenturl`][xRegistry documenturl] identifies the artifact document,
-whether the Registry or another server stores the bytes. The Version's
-metadata [`self`][xRegistry self] identifies the metadata view. For HTTP
-retrieval, see [Core's document and metadata rules][xRegistry document views].
+Core's [`hasdocument` aspect][xRegistry hasdocument] is `true` for
+`usdasset` Resources. In API view the selected Version's
+[`self`][xRegistry self] identifies its metadata and
+[`documenturl`][xRegistry documenturl] identifies its artifact document.
+For a locally stored document over [HTTP][xRegistry document views],
+`documenturl` is the Version's URL without `$details`. For an external
+document, `documenturl` is the Version's `usdasseturl` URI, which can
+be a URN. In [Core document view][xRegistry doc], `self` is a pointer
+within the response and `documenturl` is absent.
 
 A USD asset resolver can use the artifact document URL without a change to
 the authored scene. When the Registry serves a stored `.usdz` document, it
@@ -188,11 +181,13 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
 "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be
 interpreted as described in [RFC 2119](https://tools.ietf.org/html/rfc2119).
 
-The Registry applies [Core's attribute and extension rules][xRegistry
-extensions]. An extension can appear only where the Registry model permits
-it, for example under a `*` attribute. If an extension is not permitted,
-the Registry reports [`unknown_attribute`][xRegistry unknown attribute].
-Format and compatibility results follow [Section 4.5](#45-formats).
+If a write supplies an extension that the model does not permit at that
+level, the Registry generates [`unknown_attribute`][xRegistry unknown attribute]
+under [Core's extension rules][xRegistry extensions]. Core's
+[Notational Conventions][xRegistry notation] govern permitted extensions
+whose semantics the server does not know and known features that are
+disabled or unsupported. [Section 4.5](#45-formats) covers validation
+of the Version's format and compatibility.
 
 In the pseudo JSON format snippets `?` means the preceding attribute is
 OPTIONAL, `*` means the preceding attribute MAY appear zero or more times,
@@ -210,27 +205,52 @@ This specification defines the following terms:
 A **USD Asset Resource** (`usdasset`) holds the Versions of one logical
 artifact. A **USD Asset Version** holds the metadata for one concrete
 artifact document, such as a layer, package or plugin manifest. The
-Publisher publishes or exposes assets. The Consumer retrieves or composes
-assets. The CloudEvents Producer emits events; a participant can perform
-more than one of these roles.
+Publisher makes assets available. The Consumer retrieves assets or
+composes a scene. In [Section 5.7](#57-descriptor-provisioning), the
+Descriptor Publisher publishes Descriptors and the Producer emits
+CloudEvents. One participant can perform several roles.
 
 #### 2.2.2. Asset Identifier
 
-An authored asset identifier is the string between `@` delimiters in an
-[OpenUSD][OpenUSD] layer reference. It identifies the artifact, not its
-storage location. An authored identifier can be an absolute path or URI.
+An authored asset identifier is the [authored asset path][OpenUSD asset path]
+of an OpenUSD reference. The [text syntax][OpenUSD asset] uses `@` or
+`@@@` delimiters. Neither the delimiters nor text escaping are part of
+the value.
 
-The Version's `assetidentifier` stores the normalized identifier in its
-owning Group, not the assigned `usdassetid`. For a layer-relative reference,
-apply [OpenUSD's layer-relative path rules][OpenUSD layer anchor] using the
-referring layer's location in the Group's logical layout, then express the
-path relative to the Group. Do not anchor it to the layer's retrieval URL
-or cache location. Remove a leading `./` and preserve subpaths and
-package-relative selectors.
+OpenUSD's [layer anchoring][OpenUSD layer anchor] can depend on whether
+a search path resolves. This mapping instead uses the Group's logical
+layout. The Publisher assigning an `assetidentifier` and the Consumer
+looking up a reference MUST derive the same identifier before any
+Registry lookup. The following rules apply outside a package:
+
+- For a path starting with `./` or `../`, the base is the directory of
+  the referring layer in the Group, not its retrieval URL or cache location.
+- For a bare search path outside a package, the base is the Group root.
+- For either relative form, the result is the path from the Group root
+  after removing `.` segments and resolving `..` against the preceding
+  segment. A path that escapes the Group or yields an empty identifier is
+  invalid. The Publisher MUST NOT publish it and the Consumer MUST stop
+  lookup without probing the Registry.
+- An absolute path or URI is an exact identifier in the selected Group,
+  not an instruction to open that path or URI.
+
+For a [package-relative path][USDZ paths], these rules apply to the
+outer package path. The member selector, including any nested selectors,
+remains part of the identifier.
+
+For a reference authored inside a package, the Publisher and Consumer
+resolve `./` and `../` relative to the referring layer within that
+package. A missing member at an anchored path does not permit a search
+outside the package. For a bare search path, both check the package
+contents relative to the referring layer, then to the package's Default
+Layer. The first existing member supplies the package-relative identifier.
+Only if neither member exists does the Group-root rule apply. An unavailable
+package does not establish that a member is absent.
 
 For example, `@./pump.usda@` identifies `pump.usda` from a layer at the
 Group root, `east/pump.usda` from `east/assembly.usda`, and
-`west/pump.usda` from `west/assembly.usda`.
+`west/pump.usda` from `west/assembly.usda`. In contrast, `@pump.usda@`
+in `east/assembly.usda` identifies `pump.usda` at the Group root.
 
 #### 2.2.3. Schema Plugin
 
@@ -402,10 +422,11 @@ An Asset Container Group is a collection of USD assets that together compose
 one scene unit. Every USD asset (i.e. the `usdasset` Resource) MUST reside
 inside either an Asset Container Group or a Schema Plugin Group.
 
-If the original container identifier is a legal Core ID, the Registry
-MUST use it verbatim as `usdassetgroupid` and MUST reject a case-insensitive
-collision rather than switching to a symbolic ID. Otherwise, it MUST use
-the symbolic assignment in [Section 5.1.1](#511-the-symbolic-identifier-construction).
+For a legal [Core ID][xRegistry ID], the Registry MUST use the original
+container identifier verbatim as `usdassetgroupid`. The Registry MUST
+reject a case-insensitive collision for that ID. For any other container
+identifier, the Registry MUST use the symbolic assignment in
+[Section 5.1.1](#511-the-symbolic-identifier-construction).
 An implementation MUST NOT treat the Group ID as a prefix for a member's
 `assetidentifier`.
 
@@ -414,12 +435,14 @@ The Registry MUST set the Asset Container Group's
 
 An Asset Container Group has one extension attribute:
 
-- `rootlayer` — OPTIONAL, type `string`. When present in an Asset Container
-  Group published for composition, it MUST equal the `assetidentifier` of
-  the only member default Version marked `assetkind: RootLayer`.
+- `rootlayer` — OPTIONAL, type `string`. The `assetidentifier` of the
+  root layer in the Group. [Section 4.2](#42-usd-asset-resources) defines
+  the publication checks and [Section 5.4](#54-asset-resolution) defines
+  how the Consumer selects the root.
 
-For example, `rootlayer` identifies `Plant.usda` as the composition entry
-point. The example omits the `usdassets` collection.
+In this example, one of the three Resources has a default Version with
+`assetkind: RootLayer` and `assetidentifier: Plant.usda`. The Group's
+`rootlayer` matches that identifier. The `usdassets` map is omitted.
 
 ```yaml
 {
@@ -449,18 +472,20 @@ The Resource (`<RESOURCE>`) inside of Asset Container Groups is named
 `usdasset` is a container for one or more `versions`, each of which holds one
 concrete artifact document.
 
-The Registry MUST use the `usdassetid` assigned from the exact
-`assetidentifier` under [Section 5.1](#51-asset-identifiers-and-xids).
-It MUST set the Resource's [`name`][xRegistry name] to that
-`assetidentifier` verbatim. The Consumer establishes identity using the
-stored `assetidentifier` under
-[Section 5.1.1](#511-the-symbolic-identifier-construction).
+The Registry MUST assign the Resource's `usdassetid` from the exact
+`assetidentifier` shared by its Versions under
+[Section 5.1](#51-asset-identifiers-and-xids). The Registry MUST set
+each Version's [`name`][xRegistry name] to that `assetidentifier`
+verbatim. In API view the [Resource][xRegistry Resource] exposes the
+default Version's `name` and `assetidentifier`.
 
 A USD Asset Version has the following extension attributes:
 
-- `assetidentifier` — REQUIRED, type `string`. The identifier in the owning
-  Group, as defined in [Section 2.2.2](#222-asset-identifier). The Publisher
-  MUST derive this value from the authored asset path.
+- `assetidentifier` — REQUIRED, type `string`. For a referenced artifact,
+  the Publisher MUST derive this value from the authored asset path under
+  [Section 2.2.2](#222-asset-identifier). For an artifact without an
+  authored reference, such as a root layer or schema plugin file, the
+  Publisher MUST supply the artifact's nonempty logical path in the Group.
 
 - **`assetkind`** — REQUIRED, type `string`, one of `RootLayer`, `SubLayer`,
   `Reference`, `Payload`, `Texture`, `Package`, `MaterialX`, `Volume`,
@@ -468,45 +493,69 @@ A USD Asset Version has the following extension attributes:
   **role in the composition closure**, which is orthogonal to its document
   format: a `SubLayer` and a `Reference` are both USD layers.
 
-  Before publication for composition, the Publisher MUST verify that
-  exactly one Resource in the Asset Container Group has a default Version
-  with `assetkind: RootLayer`, and that `rootlayer`, if supplied, identifies
-  that Version. A staged Group can be incomplete.
+    Before publishing an Asset Container Group for composition, the
+    Publisher MUST verify that exactly one member Resource's default
+    Version has `assetkind: RootLayer`. If the Group supplies `rootlayer`,
+    the Publisher MUST also verify that the Group's `rootlayer` equals
+    that default Version's `assetidentifier` exactly. If either check
+    fails, the Publisher MUST NOT publish the Group for composition.
+    A staged Group can be incomplete.
 
 - `dependson` — OPTIONAL, type `array` of `string`. The Group-relative
-  identifiers of the Version's directly referenced artifacts, in authored
-  order. Each identifier uses [Section 2.2.2](#222-asset-identifier), not
-  Core `xid` syntax. See
+  paths and absolute identifiers of the Version's direct dependencies
+  in the same Group, in authored order.
+  Each entry is an `assetidentifier` under
+  [Section 2.2.2](#222-asset-identifier), not a Core `xid`. See
   [Section 5.2](#52-the-dependency-closure).
 
 - `digest` — OPTIONAL, type `string`. The lower-case hexadecimal digest
-  of the exact document bytes at the Version's `documenturl`. A digest
-  for an individually described package member covers the extracted member
-  bytes, not the package.
+  of the Version's exact document bytes. For a package it covers the
+  package bytes. For a member published as a separate Resource it covers
+  the extracted member bytes.
 
 - `digestalg` — OPTIONAL, type `string`, one of `Sha256`, `Sha384` or
   `Sha512`. A Publisher that supplies a Version's `digest` MUST supply
-  `digestalg`. If received Version metadata supplies `digest` but has no
-  `digestalg` value under Core's [attribute rules][xRegistry attributes],
-  the Consumer MUST use `Sha256` for verification. A supplied value outside
-  the listed algorithms is invalid, not a request to use `Sha256`.
+  `digestalg`. If the selected Version has a `digest` and does not have a
+  `digestalg` value under Core's [attribute rules][xRegistry values],
+  the Consumer MUST use `Sha256` for verification. This applies to both
+  omission and `null`. It is a Consumer rule, not a model default.
+  If the Consumer receives an invalid `digestalg`, it MUST report invalid
+  metadata and stop before verification. It MUST NOT use the artifact or
+  substitute `Sha256`.
 
 If a Version supplies a `digest`, the Consumer MUST compute the digest
-over the retrieved bytes and compare the two values. If the values differ,
-the Consumer MUST NOT use the artifact. If the Version omits `digest`, no
-digest verification takes place. A digest match checks integrity, not
-authenticity.
+over the retrieved bytes using the specified or defaulted algorithm and
+compare it with the Version's `digest`. If the values differ, the Consumer
+MUST NOT use the artifact. Without a `digest`, the Consumer does not
+perform digest verification.
+
+The Registry rejects a write with a value outside the
+[strict enumeration][xRegistry strict] for `digestalg` or `assetkind`
+under Core's [`invalid_attribute` rule][xRegistry invalid attribute].
 
 The media type of the document is carried by the core
-[`contenttype`][xRegistry contenttype] attribute — for example `model/vnd.usda`,
+[`contenttype`][xRegistry contenttype] attribute on the Version when
+present, for example `model/vnd.usda`,
 `model/vnd.usdc`, `model/vnd.usdz+zip`, `image/png`. This specification
 defines no separate media-type attribute.
 
+When assigning a `versionid`, the Registry SHOULD use
+[Core's default ID algorithm][xRegistry version-ids]. Under
+[Core's default Version rules][xRegistry default Version], the Registry
+MUST select the newest Version under [`versionmode`][xRegistry versionmode]
+unless a client has made a Version sticky.
+
 If the Resource's Meta entity specifies a
-[`compatibility`][xRegistry compatibility] policy, its Versions MUST
-conform to that policy. Servers SHOULD use Core's default algorithm to
-generate `versionid` values and its [default Version][xRegistry default
-Version] algorithm to choose a default when the client has not set one.
+[`compatibility`][xRegistry compatibility] policy, the Resource's Versions
+MUST conform to that policy. Core's
+[`compatibilities` capability][xRegistry compatibilities] lists supported
+combinations of `format` and `compatibility`. For each such combination,
+the deployment MUST identify the format-specific rule and the data the
+Registry compares.
+
+If a change violates the policy, the Publisher MUST publish the changed
+artifact as a new Resource. Within the same Group this requires a different
+`assetidentifier`. [Section 4.5](#45-formats) defines the write outcomes.
 
 ### 4.3. Schema Plugin Groups
 
@@ -514,20 +563,32 @@ The Group name for schema plugins is `usdschemaplugingroup` (singular), with
 collection name `usdschemaplugingroups`. The Schema Plugin Group does not have
 any specific extension attributes.
 
-The Registry MUST assign `usdschemaplugingroupid` from the plugin name using
-[Section 5.1.1](#511-the-symbolic-identifier-construction) and set the Group's
-[`name`][xRegistry name] to that name verbatim. The manifest declares the
-plugin name in `Plugins[0].Name`.
+For this mapping, the plugin name is the nonempty string at
+`Plugins[0].Name` in the manifest Resource's default Version. This choice
+is specific to the Registry, not a restriction on all
+[OpenUSD manifests][OpenUSD plugins]. The Registry MUST set the Group's
+[`name`][xRegistry name] to the plugin name verbatim and assign
+`usdschemaplugingroupid` from that name under
+[Section 5.1.1](#511-the-symbolic-identifier-construction).
 
 A Schema Plugin Group SHOULD contain exactly two `usdasset` Resources: one
 whose default Version has `assetkind: SchemaPlugin` and one whose default
-Version has `assetkind: GeneratedSchema`. Before publication for
-registration, the Publisher MUST verify that both documents are available
-and that the default manifest identifies the Group under the ID rules above.
-If either check fails, the Publisher MUST NOT publish the Group for
-registration. These checks do not reject ordinary writes to a staged Group.
-A Consumer MUST NOT register the schema if either document is unavailable
-or invalid, or if the manifest does not identify the Group.
+Version has `assetkind: GeneratedSchema`.
+
+Before publication for registration the Publisher MUST verify all of the
+following. Before registration the Consumer MUST make the same checks:
+
+- Exactly one Resource's default Version has `assetkind: SchemaPlugin`
+  and exactly one has `assetkind: GeneratedSchema`.
+- Both documents are available.
+- The manifest supplies the plugin name, the Group's `name` matches it
+  exactly and the Group ID is the ID assigned for that name.
+
+If any check fails, the Publisher MUST NOT publish the Group for
+registration and the Consumer MUST NOT register the schema. The Consumer
+MUST NOT register the schema if either document is invalid. The Registry
+does not apply the publication checks to ordinary writes to a staged Group.
+[Section 4.5](#45-formats) still applies to those writes.
 
 ### 4.4. Schema Plugin Resources
 
@@ -536,8 +597,11 @@ collection name `usdassets`. It is the **same Resource type** as in
 [Section 4.2](#42-usd-asset-resources), with the same attributes and the same
 identifier rules, because a plugin manifest and a generated schema are USD
 artifacts like any other — they are retrieved the same way, versioned the same
-way, and verified the same way. The following rules constrain the
-Version's `assetkind` and `format` in a Schema Plugin Group.
+way, and verified the same way. For Core `xref` processing, however, the
+two Group types declare separate Resource model types in
+[model.json](model.json). See [Section 5.3](#53-federation).
+The following constraints on `assetkind` and `format` apply to every
+Version in a Schema Plugin Group, not just the default Versions.
 
 The `assetkind` of the plugin manifest MUST be `SchemaPlugin` and its `format`
 MUST be `USD-PlugInfo/1.0`. The `assetkind` of the generated schema MUST be
@@ -556,20 +620,40 @@ a Registry MUST recognize. Implementations MAY define extension format
 identifiers for other artifact classes, but MUST NOT use the identifiers below
 for any document that is not conformant with the corresponding specification.
 
-The model enables [format validation][xRegistry validateformat] and
+Both Resource models require `format` and enable
+[format validation][xRegistry validateformat] and
 [compatibility validation][xRegistry validatecompatibility] with
-[`strictvalidation: false`][xRegistry strictvalidation]. The Registry
-rejects a detected violation on a write as
-[`format_violation`][xRegistry format violation] or
-[`compatibility_violation`][xRegistry compatibility violation], respectively.
-For an unsupported format or external document bytes, the Registry
-reports `formatvalidated: false` with a reason and
-`compatibilityvalidated: false` under Core's
-[`formatvalidated` rules][xRegistry formatvalidated]. An unsupported
-compatibility strategy sets `compatibilityvalidated: false` without
-changing the result of the format check. A `false` status does not mean
-that a check ran and failed. For opaque artifacts, see
-[Section 4.5.6](#456-opaque).
+[`strictvalidation: false`][xRegistry strictvalidation].
+When a write changes `meta.compatibility`, the Registry MUST recheck
+all applicable Versions, including those the write does not modify.
+If the Registry detects a violation, it MUST reject and undo the entire
+write, including any policy change. Under
+[Core Error Processing][xRegistry errors], the following errors are
+RECOMMENDED:
+
+- [`format_violation`][xRegistry format violation] for the Version that
+  violates its format.
+- [`compatibility_violation`][xRegistry compatibility violation] for the
+  Resource whose Versions violate its compatibility policy.
+
+For these models, the Registry includes
+[`formatvalidated`][xRegistry formatvalidated] in each Version's API-view
+metadata because `format` is REQUIRED and validation is enabled. This
+mapping applies the presence conditions of Core's
+[`compatibilityvalidated`][xRegistry compatibilityvalidated] attribute
+before assigning a compatibility result.
+
+| Check | Condition | Result |
+| --- | --- | --- |
+| Format | The Registry supports and successfully validates the document's format. | `formatvalidated: true`, without `formatvalidatedreason`. |
+| Format | The format is unsupported, the Version references external bytes through `usdasseturl`, or the format is [opaque](#456-opaque). | `formatvalidated: false` with a nonempty `formatvalidatedreason`. |
+| Compatibility | The Resource's Meta entity does not specify `compatibility`. | The Registry skips the check and omits `compatibilityvalidated` and `compatibilityvalidatedreason`. |
+| Compatibility | A policy applies but the Registry did not check the format or does not support the strategy for that format. | `compatibilityvalidated: false` with a nonempty `compatibilityvalidatedreason`. |
+| Compatibility | The Registry successfully validates the Version against the policy. | `compatibilityvalidated: true`, without `compatibilityvalidatedreason`. |
+
+An unsupported strategy does not change the format result. A `false`
+value means the Registry did not perform the check, not that the check
+failed. [Core document view][xRegistry doc] omits all four fields.
 
 `format` describes the **document**; `assetkind` describes the artifact's
 **role**. The two are orthogonal and both are meaningful: a `SubLayer`, a
@@ -580,8 +664,10 @@ that a check ran and failed. For opaque artifacts, see
 
 - Format identifier: `OpenUSD/1.0`
 - Document: a USD layer in any of the crate (`.usdc`), ASCII (`.usda`) or
-  generic (`.usd`) serializations, as defined by the [OpenUSD 26.11.1
-  USD file format][OpenUSD file format].
+  generic (`.usd`) file forms. A `.usd` file uses either crate or text
+  encoding, as described in [OpenUSD 26.11.1, Crate File Format][OpenUSD
+  file format]. The following media types are recommendations of this
+  Registry specification, not a list of [IANA registrations][IANA model].
 - `contenttype` SHOULD be `model/vnd.usda`, `model/vnd.usdc` or
   `model/vnd.usd` as appropriate.
 
@@ -605,8 +691,9 @@ that a check ran and failed. For opaque artifacts, see
 #### 4.5.4. USD Plugin Manifest
 
 - Format identifier: `USD-PlugInfo/1.0`
-- Document: an OpenUSD [`plugInfo.json`][OpenUSD plugins] plugin manifest. Apply the
-  [Group name and ID rules](#43-schema-plugin-groups) to the default manifest.
+- Document: an OpenUSD [`plugInfo.json`][OpenUSD plugins] plugin manifest.
+  [Section 4.3](#43-schema-plugin-groups) defines how the Publisher and
+  Consumer check the manifest Resource's default Version against the Group.
 
 #### 4.5.5. USD Generated Schema
 
@@ -622,12 +709,11 @@ that a check ran and failed. For opaque artifacts, see
 - Format identifier: `Opaque/1.0`
 - Document: any artifact whose internal structure this specification does not
   describe — textures, volume caches, geometry caches, sidecar manifests.
-- The Version's `contenttype` identifies the media type. The Registry MUST
-  NOT check opaque document bytes for format conformance. It MUST report
-  [`formatvalidated: false`][xRegistry formatvalidated] and explain in
-  `formatvalidatedreason` that it does not validate opaque formats. With
-  compatibility validation enabled, Core also requires
-  `compatibilityvalidated: false`. Neither status indicates a violation.
+- The Version's `contenttype` identifies the media type. The Registry
+  MUST NOT check opaque document bytes for format conformance. In API
+  view it MUST report `formatvalidated: false` and explain in
+  `formatvalidatedreason` that it does not validate opaque formats.
+  The [compatibility results in Section 4.5](#45-formats) apply.
 
 ## 5. Relationships and Cross-References
 
@@ -638,12 +724,14 @@ Registry root. Core's [ID rules][xRegistry ID] constrain the syntax, length
 and sibling uniqueness of each ID in that path. A Group-relative asset
 identifier such as `textures/albedo.png` is not a legal Core ID.
 
-The Resource's `usdassetid` is assigned from its `assetidentifier` under
+The Registry assigns `usdassetid` from the `assetidentifier` shared by
+the Resource's Versions under
 [Section 5.1.1](#511-the-symbolic-identifier-construction).
-Its `xid` has the form `/<GROUPS>/<GID>/usdassets/<RID>`, where
+The Resource's `xid` has the form `/<GROUPS>/<GID>/usdassets/<RID>`.
 `<GROUPS>` is `usdassetgroups` or `usdschemaplugingroups`, `<GID>` is the
-owning Group's ID, and `<RID>` is `usdassetid`. A Consumer MUST NOT try to
-recover `assetidentifier` by reversing the symbolic ID construction.
+owning Group's ID and `<RID>` is `usdassetid`. The Consumer MUST NOT use
+a Version's `xid` as an asset identifier or try to recover
+`assetidentifier` by reversing the symbolic ID construction.
 
 #### 5.1.1. The Symbolic Identifier Construction
 
@@ -652,16 +740,24 @@ fallback `F`. For a Resource, their source is the exact normalized
 `assetidentifier` from [Section 2.2.2](#222-asset-identifier). For a Group
 that uses symbolic assignment, the source is its exact mandatory `name`.
 
-Derive the labels as follows:
+The Publisher, Registry and Consumer MUST produce the labels that result
+from the following steps. The implementation need not execute them in
+this order if the result is the same.
 
-1. For an absolute URI with an authority, take the host, port if present,
-   and URI path split on `/`. Discard the scheme, user information, query
-   and fragment. For a URN, use no authority and split the source on `:`.
-   Otherwise, use no authority and split the source on `/`.
+1. For a [URI with a scheme and an authority][URI components], take the host,
+   port if present and URI path split on `/`. Discard the scheme, user
+   information, query and fragment. For a URN, split the source on `:`.
+   Otherwise, split the source on `/`. Neither of the latter cases has
+   authority labels.
 2. Reverse the host's `.`-separated labels (`example.org` becomes `org`,
    `example`), then append the port if present.
-3. Percent-decode each path segment after splitting, discard empty
-   segments, and append the remaining segments to the authority labels.
+3. After splitting, decode [percent-encoded octets][percent encoding]
+   once in each segment. For this construction, including non-URI names,
+   interpret the segment as UTF-8 bytes, replace each valid `%HH` triplet
+   with its octet and leave all other bytes unchanged. A literal `%` or
+   malformed triplet does not cause a decoding error. Treat each non-ASCII
+   octet as outside the set in step 4. Discard empty segments and append
+   the remaining segments to the authority labels.
 4. Normalize each label: replace every run of characters outside
    `A-Z a-z 0-9 _ . -` with a single `-`; collapse runs of `-` and runs of `.`;
    strip leading and trailing `-` and `.`; discard a label that becomes empty.
@@ -671,43 +767,48 @@ Derive the labels as follows:
 
 The suffix is `.` followed by the first eight lower-case hexadecimal
 characters of the SHA-256 hash of the UTF-8 bytes of the exact source
-string. Do not hash the candidate ID, percent-decoded string, extracted
-package member, canonicalized URI, document bytes or artifact URL.
+string, before the steps above. Decoding affects only the labels.
 
-To leave room for the suffix, drop trailing labels until the joined
-result is at most 119 characters. Do not split a normalized label at its
-literal dots or drop the first label. If the first label exceeds 119
-characters, keep its first 119 characters and strip trailing `-` or `.`.
+The shortened form uses the longest nonempty prefix of whole labels
+whose joined length is at most 119 characters, followed by the suffix.
+Literal dots within a label do not split it. If the first label alone
+exceeds 119 characters, the prefix is its first 119 characters with
+trailing `-` and `.` removed.
 
-If the joined result of step 5 is at most 128 characters, `C` MUST be that
-result unchanged. Otherwise, `C` uses the shortened labels followed by
-the suffix. `F` always uses the same labels shortened to at most 119
-characters followed by the suffix. This rule also applies when a collision
-requires a suffix for a candidate of 120 through 128 characters. If `C`
-uses the shortened form, `F` equals `C`; there is no second location.
+If the unshortened result of step 5 is at most 128 characters, `C` MUST
+be that result unchanged. Otherwise `C` is the shortened form. `F` is
+always the shortened form, including when `C` has 120 to 128 characters.
+When `C` equals `F`, there is only one location.
 
-**Stable assignment.** Compare sibling IDs case-insensitively and source
-strings exactly, without case folding or further decoding. Sibling state
-includes published bindings and explicit reservations for other sources in
-the same collection and transaction.
+**Stable assignment.** The Publisher and Registry compare sibling IDs
+case-insensitively and source strings exactly, without case folding or
+further decoding. Sibling state includes published bindings in the same
+collection and explicit reservations in the transaction. The following
+rules specify the result of assignment:
 
-1. Retain the binding for an already published exact source, even if the
-   sibling that originally occupied `C` is deleted. The binding MUST remain
-   stable across Versions and restarts. A retained symbolic ID MUST be that
-   source's exact `C` or `F`. The Registry MUST reject inconsistent bindings
-   and MUST NOT rename an existing entity to make room or rebind an existing
-   ID to a different source. When a Core Resource alias changes its target,
-   it MUST preserve its exact `assetidentifier`.
+1. The Registry MUST retain the binding of a published source to its
+   exact `C` or `F` across Versions, restarts and deletion of either the
+   bound entity or a sibling. Republishing the same source uses that ID.
+   The Registry MUST reject inconsistent bindings and MUST NOT rename
+   an existing entity to make room or reassign a published ID to another
+   source.
 2. For a new source, the Publisher MUST reserve `C` if it does not collide
    and otherwise reserve `F` if distinct and free. The Registry MUST check
    the final reservations and existing bindings atomically and MUST reject
    duplicate bindings for an exact source in the same collection.
-   Publication order can determine who first owns `C`. JSON member order
-   MUST NOT decide the assignment or rearrange published IDs.
-3. If `C` collides and there is no distinct, free `F`, the Registry MUST
+   Publication order can determine who first owns `C`. The Registry
+   MUST NOT use JSON member order to assign or rearrange published IDs.
+3. If `C` collides and `F` is identical or occupied, the Registry MUST
    reject the assignment. It MUST NOT overwrite a sibling, append another
-   suffix, or choose another ID. A conflicting concurrent reservation
-   requires a new consistent sibling state before retrying.
+   suffix or choose another ID. After a concurrent reservation conflict,
+   the Publisher MUST obtain a new consistent sibling state before retrying.
+
+When the Publisher changes the target of a Core [alias](#53-federation),
+the Registry MUST compare the `assetidentifier` of the new target's
+default Version with the alias's retained source string. The Registry
+MUST reject the change if it cannot establish an exact match. This
+restriction on changing targets is specific to this mapping. Core does
+not require the Registry to detect dangling references.
 
 These rules define the result of publication, not a reservation protocol or
 a new error code. For example, each row starts with the specified bindings:
@@ -718,58 +819,66 @@ a new error code. For example, each row starts with the specified bindings:
 | `a.b` | `a.b -> a/b` | `a.b` | `a.b.2e7336dc` |
 | `a%2Fb` | `a-b -> a-b` | `a-b` | `a-b.771723a6` |
 | `pump` | `Pump -> Pump` | `pump` | `pump.0b203c46` |
-| `a.b` | `a.b.2e7336dc -> a.b` | `a.b` | Retain `a.b.2e7336dc` |
+| `a.b` | `a.b -> a/b` (deleted); `a.b.2e7336dc -> a.b` | `a.b` | Retain `a.b.2e7336dc` |
 | `a.b` | `a.b -> a/b`; `a.b.2e7336dc -> a.b.2e7336dc` | `a.b` | Reject |
 
 The last row shows that a fallback can collide with another source's
 ordinary candidate. For a source of 120 copies of `a`, `C` contains all
 120 characters; `F` contains 119 copies followed by `.2f3d3354`.
 
-**Bounded lookup.** A Consumer resolving an authored reference MUST use
-the following procedure within one selected Group and consistent Registry
-context:
+**Bounded lookup.** The Consumer first derives the identifier under
+[Section 2.2.2](#222-asset-identifier). For each identifier, the Consumer
+MUST perform the following checks in order in the selected Group and
+the same Registry context:
 
-1. Normalize the reference in its layer context under
-   [Section 2.2.2](#222-asset-identifier) and compute `C`. Read metadata
-   at `C` using the binding's Resource metadata representation, such as
-   HTTP `$details`. Computing an ID does not authorize or acquire metadata
-   or artifact bytes. When a metadata read is needed, it MUST be explicitly
-   authorized in the selected Registry context.
-2. If the read returns metadata, validate that the response identifies the
-   addressed `usdassetid` with its exact case and contains a nonempty,
-   normalized `assetidentifier`. For a Core alias, validate the alias's
-   Resource ID, not its target's.
-   Compare the returned `assetidentifier` exactly with the normalized input.
-   If they match, return that Resource. Neither `name` nor the ID alone
-   establishes identity.
-3. Only a confirmed absence at `C` or well-formed metadata at `C` for a
-   different `assetidentifier` permits reading `F`, if distinct. A retained
-   fallback can outlive the original occupant of `C`. A sibling with ID
-   `Pump` collides with `pump` at assignment but is absent from an exact
-   lookup of `pump`. A response that returns `Pump` to that lookup is
-   invalid, not evidence of absence. Validate `F` as in step 2.
-4. If the permitted locations are absent or identify other assets,
-   resolution finds no match. A malformed or incomplete response, denied
-   access, transport failure, or other read error stops resolution. The
-   Consumer MUST NOT treat such a result as absence.
+1. Compute `C` and `F`. Obtain authorization for the metadata read at `C`
+   and request the Resource's metadata, for example using HTTP `$details`.
+2. If the Registry returns metadata, check that `usdassetid` matches the
+   addressed ID exactly, including case, and that the default Version's
+   `assetidentifier` is present, nonempty and normalized. For an alias,
+   check the alias's ID, not the target's ID. Compare the decoded
+   `assetidentifier` with the input exactly, without further decoding or
+   case folding. A match selects that Resource and ends the lookup.
+3. If the read establishes absence at `C` or valid metadata identifies
+   another asset, check `F` if distinct. Obtain authorization for the
+   read at `F`, request the metadata and apply the same checks as at `C`.
+4. If every permitted location is confirmed absent or identifies another
+   asset, the result for this identifier is no match.
 
-The Consumer MUST NOT probe any other location or search the Group for a
-match. It MUST apply finite limits to source bytes, total metadata
-bytes and parsing work across the lookup, including both locations if
-used. It MUST support cancellation. Neither a cancelled lookup nor one
-that exceeds a limit establishes absence.
+Absence is confirmed only if the binding and the caller's access policy
+establish that the exact ID does not exist. An [HTTP `404 Not Found`][HTTP
+not found] alone does not establish absence if the server can conceal
+denied access. `Pump` collides with `pump` at assignment but does not
+match a lookup of `pump`. Metadata returning `Pump` for that lookup is
+invalid, not evidence of absence.
+
+The Consumer MUST stop resolution on denied access, uncertain absence,
+a transport or other read error, or malformed or incomplete metadata.
+An alias without the target's `assetidentifier` is incomplete for this
+lookup, even when Core permits that response. None of these outcomes
+permits a fallback read or a no-match result.
+
+The Consumer MUST NOT search the Group or probe other IDs for the same
+identifier. [Section 5.2](#52-the-dependency-closure) defines when a
+package-relative reference permits a separate lookup of its enclosing
+package. The Consumer MUST support cancellation and apply finite limits
+to source bytes, total metadata bytes and parsing work across the entire
+resolution, including all fallback and enclosing-package lookups.
+Cancellation or exhaustion of a limit stops resolution without
+establishing absence.
 
 An implementation MAY use an internal index if it preserves the observable
-behavior of this procedure, including the order of the checks, authorization
-and errors. An authored reference does not trigger Group discovery. When
-addressing a symbolic Group by its original name, the analogous lookup
-checks the exact Group ID and `name`. A legal Core container ID has only its
-verbatim location.
+order of the checks, authorization, results and errors. An authored
+reference does not trigger Group discovery. When looking up a Group by
+its original name, the Consumer MUST check the addressed Group ID and
+the Group's exact `name` in place of `usdassetid` and `assetidentifier`.
+For a legal Core container ID, the Consumer checks both values at the
+verbatim ID only.
 
 | Direction | Operation |
 |---|---|
-| Authored `@X@` in a layer of the selected Group → Resource | Derive the Group-relative identifier and validate metadata at `C` and, if permitted, at `F` under that Group's `usdassets` collection. |
-| `usdassetid` → Group-relative identifier | Read the Resource's default Version `assetidentifier` or retrieve the Version selected for the operation. |
+| Authored reference → Resource | The Consumer checks `C` and, when step 3 applies, distinct `F` in the selected Group's `usdassets` collection. Only a no-match result permits the enclosing-package lookup in Section 5.2. |
+| `usdassetid` → asset identifier | The Consumer reads `assetidentifier` from the selected Version's metadata, using the default Version if none was selected. |
 
 For example, consider paths authored from the root of `fabrikam.plant-01`,
 with no existing bindings and all candidates free. The last row gives the
@@ -784,9 +893,9 @@ ID for a path anchored to `models/main.usda` instead of the container root.
 
 Conflating the identifier with the id would break relative resolution. A
 Consumer that caches artifacts locally places each one at the relative path
-given by its `assetidentifier`. This lets a sibling layer resolve an authored
-reference such as `@./pump.usda@`. A cache organized by `usdassetid` does not
-preserve that layout.
+given by its `assetidentifier` when the identifier denotes a Group-relative
+file. This preserves sibling references such as `@./pump.usda@`. Absolute
+identifiers and package selectors are not relative cache paths.
 
 ### 5.2. The Dependency Closure
 
@@ -795,19 +904,42 @@ Versions make available the root layer and every artifact transitively
 reachable from it. This includes sublayers, references, payloads, textures,
 MaterialX documents and volumes.
 
-If a default Version supplies `dependson`, the Publisher MUST verify
-before publication that each listed identifier identifies an artifact
-reachable within the same Group. For each selected Version's `dependson`
-identifier, the Consumer checks for a matching Resource or an available
-member inside a package in the Group. Group membership alone does not
-establish that the closure is complete.
+Before publication for composition, the Publisher MUST verify that each
+`dependson` entry on each member Resource's default Version identifies
+an artifact reachable in the same Group. If any entry cannot be verified,
+the Publisher MUST NOT publish the Group for composition. This restriction
+does not apply to staging writes.
+
+An empty `dependson` array declares zero direct dependencies. An omitted
+`dependson` does not specify the dependencies. The Consumer MUST NOT
+report a complete closure unless it can establish the direct dependencies
+of every reachable artifact and account for each dependency in the Group.
+The Consumer can use the selected Versions' declarations and dependencies
+identified in the documents. If runtime references are not discoverable
+from the documents, the Consumer needs their `dependson` declarations.
+Membership alone does not establish completeness.
+
+For a package-relative reference, the Consumer MUST first look up the
+complete identifier under
+[Section 5.1.1](#511-the-symbolic-identifier-construction). Only a
+no-match result permits the Consumer to look up the enclosing package
+under the same rules. For example, if the Consumer does not find a
+matching Resource for `pkg.usdz[tex/a.png]` at either permitted ID,
+it can look up `pkg.usdz` and use `tex/a.png` from that package. For
+nested selectors this rule applies recursively, one enclosing package
+at a time, within the original lookup limits.
+
+Before using a member from a package, the Consumer MUST verify any
+`digest` on the selected package Version over the package bytes. If
+the Consumer retrieves a separately published member instead, the
+member Version's `digest`, if present, applies to the member bytes.
 
 Two rules keep the closure decidable:
 
-- If a `Package` contains a referenced member, the Consumer MUST accept the
-  available member without requiring a separate Resource for the member.
-  A Publisher can expose an individual member so that a Consumer can
-  retrieve the member without retrieving the whole package.
+- A package is identified here by the Version's `format: USDZ/1.0`,
+  independently of `assetkind`. The Consumer MUST accept an available
+  member of the package without requiring a separate Resource for it.
+  The Publisher can also expose a member for individual retrieval.
 - **A member published without its package** is an ordinary artifact and is
   subject to the ordinary closure rule.
 
@@ -819,21 +951,22 @@ scanning documents alone will under-report it.
 
 ### 5.3. Federation
 
-A Publisher can reference an artifact without copying its bytes:
+A Publisher can reference an artifact without copying its bytes in either
+of the following ways:
 
-- Use the Resource's Meta entity [`xref`][xRegistry xref] for a same-typed
-  Resource in the same Registry. The Registry resolves the target under
-  Core's [cross-reference rules][xRegistry cross references]. The alias
-  cannot override the target's `digest`.
-- To link to bytes outside the Registry, use the Version's `usdasseturl`.
-  The Consumer retrieves the bytes at the Version's `documenturl`, which
-  Core sets to the external URL in this case.
+- The source Resource's Meta [`xref`][xRegistry xref] is the case-sensitive
+  `xid` of a target Resource of the same model type in the same Registry.
+  Under [Core's cross-reference rules][xRegistry cross references],
+  sharing a type across Group types requires `ximportresources`. The two
+  `usdassets` declarations in this model do not share a type. The alias
+  cannot override a target Version's `digest` or `assetidentifier`.
+- For external bytes, the Publisher supplies the Version's
+  [`usdasseturl`][xRegistry external]. The Registry sets the Version's
+  API-view `documenturl` to that URI.
 
-Federation relies on the identifier rules in
-[Section 5.1](#51-asset-identifiers-and-xids). A plant-level registry can
-describe a turbine supplied by a vendor and delegate the bytes to the vendor's
-own registry, without copying the vendor's content or requiring either party
-to re-author the scene: the authored `@turbine.usda@`
+For example, a plant Registry can delegate the turbine document to a
+vendor's Registry. Under [Section 5.1](#51-asset-identifiers-and-xids)
+the authored `@turbine.usda@`
 resolves to the same `assetidentifier` in both registries, and only the hosting
 changes.
 
@@ -845,8 +978,11 @@ Consequently:
 - A `dependson` entry that resolves to a delegated artifact is satisfied. The
   closure rule of [Section 5.2](#52-the-dependency-closure) is about
   *describability*, not about *hosting*.
-- If a Publisher advertises `digest` on a Version with an external
-  `usdasseturl`, the Publisher MUST verify the bytes at that URL first.
+- Before advertising a `digest` for a Version with `usdasseturl`, the
+  Publisher MUST compare the digest of the bytes retrieved at that URI,
+  computed using the Version's `digestalg`, with the proposed `digest`.
+  If retrieval fails or the values differ, the Publisher MUST NOT
+  advertise that `digest`.
 
 A Consumer MAY stop consulting resolvers after it resolves an artifact.
 If the Consumer cannot retrieve the document bytes, it has not resolved
@@ -854,34 +990,33 @@ the artifact for composition, even if it retrieved the Version metadata.
 
 ### 5.4. Asset Resolution
 
-For an authored reference, the Consumer uses the bounded metadata lookup in
-[Section 5.1.1](#511-the-symbolic-identifier-construction) in the selected
-Group. Only after establishing the Resource's identity does the Consumer
-retrieve the selected Version's artifact under
-[Section 1.4](#14-document-store), subject to the applicable authorization and
-integrity rules. An artifact retrieval or integrity failure does not permit
-another lookup at the fallback location.
+For each authored reference the Consumer uses the bounded lookup in
+[Section 5.1.1](#511-the-symbolic-identifier-construction). The Consumer
+retrieves the selected Version's document only after establishing the
+Resource's identity and obtaining authorization. A retrieval or integrity
+failure does not permit another lookup at `F` or an enclosing package.
 
-A Consumer composing a scene from an Asset Container Group checks the
-default Versions as follows:
+For composition, the following rules apply to the default Versions of the
+Asset Container Group's member Resources. Root selection precedes
+composition. The other steps specify results, not a fixed retrieval order.
 
 1. The Consumer MUST verify that exactly one default Version has
-   `assetkind: RootLayer`. If the check fails, the Consumer MUST report
-   that there is no unique root and stop root selection. When the Group
-   supplies no `rootlayer` value, the sole root Version supplies the root.
-   If the Group supplies a `rootlayer` value but it does not identify that
-   Version, the Consumer MUST report an invalid root reference and MUST
-   NOT substitute another root.
-2. The Consumer MUST check the closure using `dependson` where supplied
-   and the package rules in [Section 5.2](#52-the-dependency-closure).
-   A missing dependency prevents the Consumer from reporting a complete
-   closure.
+   `assetkind: RootLayer`. If not, the Consumer MUST report that there
+   is no unique root and stop root selection. If the Group does not
+   supply `rootlayer` or its value equals the root Version's
+   `assetidentifier` exactly, the Consumer uses that root. For a different
+   `rootlayer` value, the Consumer MUST report an invalid root reference
+   and MUST NOT substitute another root.
+2. The Consumer MUST check the [dependency closure](#52-the-dependency-closure),
+   including each supplied `dependson` entry and available package members.
+   The Consumer does not report a complete closure if a dependency is
+   missing.
 3. The Consumer SHOULD retrieve each artifact using the selected Version's
-   `documenturl`. If that Version supplies a `digest`, the Consumer MUST
-   verify it as specified in [Section 4.2](#42-usd-asset-resources).
-4. When caching artifacts for composition, the Consumer SHOULD place each
-   one at the relative path given by its `assetidentifier`, so the
-   authored relative references resolve.
+   [API-view `documenturl`](#14-document-store). The Consumer MUST verify
+   any `digest` under [Section 4.2](#42-usd-asset-resources) before using
+   the bytes.
+4. When caching Group-relative files for composition, the Consumer SHOULD
+   preserve the relative layout given by their `assetidentifier` values.
 5. The Consumer SHOULD open the root layer using the resolved dependencies.
 
 ### 5.5. OpenUSD Registry to Schema Registry
@@ -909,27 +1044,47 @@ specification defines no correlation mechanism.
 
 ### 5.7. Descriptor Provisioning
 
-The [CloudEvents OpenUSD extension] defines the portable `usdasset`
-property. Producers and Consumers can agree which asset names to
-use for an event stream. The [Descriptor Registry](../descriptor/spec.md)
-stores and versions that metadata. This artifact registry provides the
-linked asset representation.
+The proposed [CloudEvents OpenUSD extension] defines the Descriptor
+document's `usdasset` map. Each local name identifies an asset reference
+object. This map is distinct from the USD Asset Version's `usdasset`
+attribute, which carries the inline artifact document.
 
-A Publisher linking an artifact from a Descriptor MUST set the
-`usdasset.<name>.url` member to the absolute, fragment-free HTTP(S) URL of
-the artifact document. Use the selected asset Version's `documenturl`
-when the asset comes from this Registry. The Publisher MUST make REQUIRED
-linked assets available before publishing the Descriptor for use and
-retain the selected representations for the intended replay period.
-Descriptor and asset versioning are independent.
+Under the proposal, Producers and Consumers can agree on asset names for
+an event stream. A Producer supplying a reference under such an agreement
+MUST use the agreed name. The proposal does not select a default asset.
+The [Descriptor Publisher][Descriptor terms] need not be the Producer.
 
-Consumers MUST apply their authorization and retrieval policies to the
-linked assets and their dependencies. Selecting a fixed asset Version
-does not select Versions of its dependencies. A Consumer reproducing the
-original stage needs the dependency representations used for that stage.
-If any of those representations cannot be resolved, the Consumer MUST NOT
-report exact replay. Deployments can retain those representations
-separately; this specification does not guarantee exact stage replay.
+The Descriptor Publisher MUST set each entry's `url` to an absolute,
+fragment-free HTTP(S) URL of the artifact document. For an asset from
+this Registry, the Descriptor Publisher MUST use the selected Version's
+[API-view `documenturl`](#14-document-store). If that URI does not meet
+the URL requirements, the Descriptor Publisher MUST NOT publish that
+reference. For example, neither an external URN nor the Version's
+`$details` URL is a suitable value. A Resource URL can select a different
+default Version later.
+
+The event stream rules determine which linked representations are
+REQUIRED for interpretation. A REQUIRED `url` member does not make every
+asset in the map a REQUIRED input. Under the [Descriptor publication
+rules][Descriptor publication] and [validation rules][Descriptor checks],
+the Descriptor Publisher MUST make the REQUIRED linked representations
+available and verify them before publication for use. If verification
+fails, the Descriptor Publisher MUST NOT publish the Descriptor for use.
+The Descriptor Publisher MUST keep those representations stable and
+available for the intended processing and replay period. These rules
+apply [across Registries][Descriptor links].
+
+Consumers MUST apply their authorization and retrieval policies to linked
+assets and dependencies. [Descriptor security][Descriptor security] governs
+access to linked representations. Under the [Descriptor failure
+rules][Descriptor checks], the Consumer MUST distinguish an unavailable
+REQUIRED linked representation from one that is present but invalid.
+In either case the Consumer MUST NOT report successful interpretation.
+
+Descriptor and asset versioning are independent. Selecting a fixed asset
+Version does not select Versions of its dependencies. If the Consumer
+cannot resolve any one of the dependency representations used to compose
+the original stage, the Consumer MUST NOT report exact replay.
 
 ## 6. Security
 
@@ -966,18 +1121,31 @@ Operators SHOULD be aware of three domain-specific considerations:
 ---
 
 [OpenUSD]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/intro.rst
-[OpenUSD file format]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/pxr/usd/sdf/usdFileFormat.h
-[OpenUSD layer anchor]: https://openusd.org/release/api/layer_utils_8h.html#a855f23ef600c8cbd45687743e1f165ab
-[OpenUSD plugins]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/pxr/base/plug/registry.h
-[OpenUSD schemas]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/tut_generating_new_schema.rst
+[OpenUSD asset]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/glossary.rst#asset
+[OpenUSD asset path]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/pxr/usd/sdf/assetPath.h#L170-L177
+[OpenUSD file format]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/glossary.rst#crate-file-format
+[OpenUSD layer anchor]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/pxr/usd/sdf/layerUtils.h#L23-L35
+[OpenUSD plugins]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/pxr/base/plug/registry.h#L111-L148
+[OpenUSD schemas]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/tut_generating_new_schema.rst#L473-L479
 [USDZ]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/spec_usdz.rst
+[USDZ paths]: https://github.com/PixarAnimationStudios/OpenUSD/blob/v26.11.1/docs/spec_usdz.rst#L248-L288
 [MaterialX]: https://github.com/AcademySoftwareFoundation/MaterialX/blob/v1.39.4/documents/Specification/MaterialX.Specification.md
+[IANA model]: https://www.iana.org/assignments/media-types/model.csv
+[URI components]: https://www.rfc-editor.org/rfc/rfc3986#section-3
+[percent encoding]: https://www.rfc-editor.org/rfc/rfc3986#section-2.1
+[HTTP not found]: https://www.rfc-editor.org/rfc/rfc9110#section-15.5.5
 [xRegistry Core]: ../../../core/spec.md
 [xRegistry Endpoint]: https://xregistry.io/xreg/xregistryspecs/endpoint-v1/docs/spec.html
 [xRegistry Message]: https://xregistry.io/xreg/xregistryspecs/message-v1/docs/spec.html
 [xRegistry Schema]: https://xregistry.io/xreg/xregistryspecs/schema-v1/docs/spec.html
 [xRegistry attributes]: ../../../core/spec.md#attributes-and-extensions
+[xRegistry values]: ../../../core/spec.md#attributes
+[xRegistry notation]: ../../../core/spec.md#notational-conventions
 [xRegistry extensions]: ../../../core/spec.md#extensions
+[xRegistry Resource]: ../../../core/spec.md#resource-entity
+[xRegistry strict]: ../../../core/model.md#attributesstringstrict
+[xRegistry errors]: ../../../core/spec.md#error-processing
+[xRegistry invalid attribute]: ../../../core/spec.md#invalid_attribute
 [xRegistry ID]: ../../../core/spec.md#singularid-id-attribute
 [xRegistry xid]: ../../../core/spec.md#xid-attribute
 [xRegistry name]: ../../../core/spec.md#name-attribute
@@ -985,8 +1153,12 @@ Operators SHOULD be aware of three domain-specific considerations:
 [xRegistry ancestorid]: ../../../core/spec.md#ancestorid-attribute
 [xRegistry contenttype]: ../../../core/spec.md#contenttype-attribute
 [xRegistry documenturl]: ../../../core/spec.md#documenturl-attribute
+[xRegistry external]: ../../../core/spec.md#resourceurl-attribute
+[xRegistry doc]: ../../../core/spec.md#doc-flag
 [xRegistry document views]: ../../../core/http.md#resource-metadata-vs-resource-document
 [xRegistry compatibility]: ../../../core/spec.md#compatibility-attribute
+[xRegistry compatibilities]: ../../../core/spec.md#compatibilities-capability
+[xRegistry versionmode]: ../../../core/model.md#groupsstringresourcesstringversionmode
 [xRegistry version-ids]: ../../../core/spec.md#version-ids
 [xRegistry default Version]: ../../../core/spec.md#default-version-of-a-resource
 [xRegistry hasdocument]: ../../../core/model.md#groupsstringresourcesstringhasdocument
@@ -994,9 +1166,15 @@ Operators SHOULD be aware of three domain-specific considerations:
 [xRegistry validatecompatibility]: ../../../core/model.md#groupsstringresourcesstringvalidatecompatibility
 [xRegistry strictvalidation]: ../../../core/model.md#groupsstringresourcesstringstrictvalidation
 [xRegistry formatvalidated]: ../../../core/spec.md#formatvalidated-attribute
+[xRegistry compatibilityvalidated]: ../../../core/spec.md#compatibilityvalidated-attribute
 [xRegistry format violation]: ../../../core/spec.md#format_violation
 [xRegistry compatibility violation]: ../../../core/spec.md#compatibility_violation
 [xRegistry unknown attribute]: ../../../core/spec.md#unknown_attribute
 [xRegistry xref]: ../../../core/spec.md#xref-attribute
 [xRegistry cross references]: ../../../core/spec.md#cross-referencing-resources
-[CloudEvents OpenUSD extension]: https://github.com/cloudevents/spec/pull/1421
+[CloudEvents OpenUSD extension]: https://github.com/cloudevents/spec/blob/81a8b5152624766aef56264dcdc5a570ca55c333/cloudevents/extensions/openusd.md#asset-selection
+[Descriptor terms]: ../descriptor/spec.md#2-notations-and-terminology
+[Descriptor publication]: ../descriptor/spec.md#53-publication-and-identity-stability
+[Descriptor links]: ../descriptor/spec.md#54-publishing-descriptors-and-linked-resources
+[Descriptor checks]: ../descriptor/spec.md#7-validation-and-failure-handling
+[Descriptor security]: ../descriptor/spec.md#8-security

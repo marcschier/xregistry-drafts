@@ -2542,8 +2542,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid"
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version"
           }
         }
       },
@@ -2680,8 +2679,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid"
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version"
           }
         },
         "anyOf": [
@@ -3408,8 +3406,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
             "nullable": true
           }
         },
@@ -3527,8 +3524,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
             "nullable": true
           }
         },
@@ -3677,8 +3673,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
             "nullable": true
           }
         },
@@ -3820,8 +3815,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
             "nullable": true
           }
         },
@@ -3970,8 +3964,7 @@
           },
           "entitytype": {
             "type": "string",
-            "format": "uri-reference",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
             "nullable": true
           }
         },

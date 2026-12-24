@@ -286,7 +286,7 @@
                         "null",
                         "string"
                       ],
-                      "doc": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+                      "doc": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
                       "name": "entitytype",
                       "default": null
                     },
@@ -429,7 +429,7 @@
                                   "null",
                                   "string"
                                 ],
-                                "doc": "Type URI with a scheme; ontology fragments permitted; requires entityid",
+                                "doc": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version",
                                 "name": "entitytype",
                                 "default": null
                               },

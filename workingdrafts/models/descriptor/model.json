@@ -28,8 +28,8 @@
             },
             "entitytype": {
               "name": "entitytype",
-              "type": "uri",
-              "description": "Type URI with a scheme; ontology fragments permitted; requires entityid"
+              "type": "string",
+              "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version"
             },
             "*": {
               "name": "*",

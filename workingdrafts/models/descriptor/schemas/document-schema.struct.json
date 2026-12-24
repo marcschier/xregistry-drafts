@@ -73,8 +73,8 @@
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
           },
           "entitytype": {
-            "type": "uri",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid"
+            "type": "string",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version"
           }
         },
         "additionalProperties": true
@@ -129,8 +129,8 @@
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
           },
           "entitytype": {
-            "type": "uri",
-            "description": "Type URI with a scheme; ontology fragments permitted; requires entityid"
+            "type": "string",
+            "description": "String containing an RFC 3986 URI with a scheme and optional fragment; requires entityid on the same Version"
           },
           "meta": {
             "type": "object",
