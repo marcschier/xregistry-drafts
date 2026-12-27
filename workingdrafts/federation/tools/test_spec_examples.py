@@ -12,8 +12,9 @@ import jsonschema
 import pytest
 
 from workingdrafts.federation.tools.federation_examples import (
-    FederationError, execute_selected, load_examples, select_label, select_profile,
-    select_version, validate_example_source, validate_profile, validate_xid,
+    FederationError, execute_selected, load_examples, resolve_local_xref,
+    select_label, select_profile, select_version, validate_example_source,
+    validate_profile, validate_xid,
 )
 from workingdrafts.federation.tools.federation_resolution_examples import (
     Source, check_composed_siblings, resolve_resource_read, select_composed_label,
@@ -493,6 +494,50 @@ def test_resolution_rejects_case_only_xid_mismatch(owner):
     with pytest.raises(FederationError) as error:
         resolve_resource_read("/documents/main/assets/%69tem", "entity", local, [])
     assert error.value.code == "invalid_package"
+
+
+def test_local_xref_looks_up_decoded_resource_keys_without_rewriting_metadata():
+    target = {"xid": "/documents/main/assets/%74arget"}
+    alias = {"meta": {"xref": "/%64ocuments/%6Dain/%61ssets/%74arget"}}
+    registry = {
+        "modelsource": {"groups": {"documents": {"resources": {"assets": {}}}}},
+        "documents": {"main": {"assets": {"item": alias, "target": target}}},
+    }
+    assert resolve_local_xref(registry, "/%64ocuments/%6Dain/%61ssets/%69tem") is target
+    assert target["xid"] == "/documents/main/assets/%74arget"
+    alias["meta"]["xref"] = "/documents/main/assets/Target"
+    assert resolve_local_xref(registry, XID) is None
+    alias["meta"]["xref"] = "/documents/main/assets/item%2Fmeta"
+    with pytest.raises(FederationError, match="Invalid XID component"):
+        resolve_local_xref(registry, XID)
+
+
+@pytest.mark.parametrize("suffix,returned_suffix,valid", [
+    ("/%6Deta", "/meta", True),
+    ("/versions/%762", "/%76ersions/v2", True),
+    ("/meta", "/versions/v2", False),
+    ("/versions/v2", "/versions/v1", False),
+    ("/versions/v2", "/versions/V2", False),
+    ("/meta", "%2Fmeta", False),
+    ("/meta", None, False),
+])
+def test_consumer_checks_xid_of_selected_meta_and_version(suffix, returned_suffix, valid):
+    target = XID + suffix
+    metadata = {} if returned_suffix is None else {"xid": XID + returned_suffix}
+    local = Mock(side_effect=missing())
+    chosen = Mock(side_effect=[RESOURCE, metadata])
+    lower = Mock()
+    source = Source("local", local)
+    alternatives = [Source("chosen", chosen), Source("lower", lower)]
+    if valid:
+        result = resolve_resource_read(target, "entity", source, alternatives)
+        assert result == {"origin": "chosen", "target": target, "value": metadata}
+    else:
+        with pytest.raises(FederationError) as error:
+            resolve_resource_read(target, "entity", source, alternatives)
+        assert error.value.code == "invalid_package"
+    assert chosen.call_args_list == [(("entity", XID),), (("entity", target),)]
+    lower.assert_not_called()
 
 
 def test_missing_version_does_not_mix_resource_origins():

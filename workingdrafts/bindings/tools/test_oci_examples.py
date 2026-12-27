@@ -3,7 +3,7 @@
 import copy
 import hashlib
 import json
-from unittest.mock import call, patch
+from unittest.mock import call, mock_open, patch
 
 import pytest
 
@@ -298,10 +298,11 @@ def _assert_trace(path, actual, descriptors, read_spy):
     assert actual == expected
     assert read_spy.call_args_list == [
         call(
-            path / entry["path"],
-            max_bytes=1_048_576 if (
-                entry["path"] == "index.json" or entry.get("mediaType") == INDEX
-            ) else None,
+            path / entry["path"], missing="invalid_package",
+            max_bytes={
+                "oci-layout": oci.MAX_FILE_BYTES, "index.json": oci.MAX_INDEX_BYTES,
+            }.get(entry["path"]),
+            expected_size=None if entry["route"] == "layout" else entry["size"],
         )
         for entry in expected
     ]
@@ -446,6 +447,86 @@ def test_oci_full_validation_is_distinct_from_selective_read(shared_layout):
     assert {_digest(data) for data in BASE_BYTES.values()} <= {
         entry["digest"] for entry in full_trace[2:]
     }
+
+
+def test_oci_bootstrap_and_unadvertised_root_share_byte_budget(private_layout):
+    graph = private_layout
+    path = graph["path"]
+    root = graph["root"]
+    # A digest reference can select the root blob even when it is not listed.
+    index = path / "index.json"
+    head = json.loads(index.read_bytes())
+    head["manifests"] = []
+    index.write_text(json.dumps(head), encoding="utf-8")
+    bootstrap_size = (path / "oci-layout").stat().st_size + index.stat().st_size
+    with patch.object(oci, "_read_file", wraps=oci._read_file) as read:
+        with pytest.raises(FederationError) as error:
+            oci.FixtureLayout(path, root["digest"], max_total_bytes=bootstrap_size)
+        assert error.value.code == "limit_exceeded"
+        assert [item.args[0].name for item in read.call_args_list] == ["oci-layout", "index.json"]
+    reader = oci.FixtureLayout(
+        path, root["digest"], max_total_bytes=bootstrap_size + root["size"],
+    )
+    assert reader.root_digest == root["digest"]
+
+
+def test_oci_layout_marker_respects_per_file_budget(private_layout):
+    path = private_layout["path"]
+    marker = path / "oci-layout"
+    limit = marker.stat().st_size - 1
+    stream = mock_open(read_data=marker.read_bytes())
+    with patch.object(type(path), "open", stream):
+        with pytest.raises(FederationError) as error:
+            oci.FixtureLayout(path, max_file_bytes=limit)
+        assert error.value.code == "limit_exceeded"
+        stream.assert_called_once()
+        stream.return_value.read.assert_called_once_with(limit + 1)
+
+
+@pytest.mark.parametrize("budget", ["per-file", "aggregate"])
+def test_oci_uncached_blob_budget_is_enforced_before_io_and_cached_blobs_are_reused(
+    shared_layout, budget,
+):
+    graph = shared_layout
+    path = graph["path"]
+    descriptor = _document_edge(graph, V1)
+    bootstrap = _expected_trace(path, [graph["root"]])
+    total = sum(entry["size"] for entry in bootstrap) + descriptor["size"]
+    file_limit = max(descriptor["size"], *(entry["size"] for entry in bootstrap))
+    reader = oci.FixtureLayout(path, max_file_bytes=file_limit, max_total_bytes=total)
+    assert reader.fetch(descriptor) == BASE_BYTES[V1]
+    rejected = _document_edge(graph, BINARY).copy()
+    if budget == "per-file":
+        rejected["size"] = file_limit + 1
+    with patch.object(oci, "_read_file", wraps=oci._read_file) as read:
+        assert reader.fetch(descriptor) == BASE_BYTES[V1]
+        with pytest.raises(FederationError) as error:
+            reader.fetch(rejected)
+        assert error.value.code == "limit_exceeded"
+        assert ("file" if budget == "per-file" else "byte budget") in str(error.value)
+        read.assert_not_called()
+    assert {item["digest"] for item in reader.inventory} == {
+        graph["root"]["digest"], descriptor["digest"],
+    }
+
+
+@pytest.mark.parametrize("offset", [0, -1, 1])
+def test_oci_descriptor_reads_at_most_expected_size_plus_one(shared_layout, offset):
+    graph = shared_layout
+    descriptor = _document_edge(graph, V1)
+    path = _blob_path(graph["path"], descriptor)
+    data = path.read_bytes()
+    stream = mock_open(read_data=(data + b"!")[:len(data) + offset])
+    reader = oci.FixtureLayout(graph["path"])
+    with patch.object(type(path), "open", stream):
+        if offset:
+            with pytest.raises(FederationError) as error:
+                reader.fetch(descriptor)
+            assert error.value.code == "integrity_error"
+            assert descriptor["digest"] not in {entry["digest"] for entry in reader.inventory}
+        else:
+            assert reader.fetch(descriptor) == data
+        stream.return_value.read.assert_called_once_with(descriptor["size"] + 1)
 
 
 @pytest.mark.parametrize("versionid,bounds", [

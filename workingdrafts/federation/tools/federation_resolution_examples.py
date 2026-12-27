@@ -102,6 +102,11 @@ def resolve_resource_read(
             raise
         if not _has_xid(resource, parts[:4]):
             raise FederationError("invalid_package", "Source did not return the requested Resource")
-        value = resource if operation == "entity" and target == owner else source.read(operation, target)
+        if operation == "entity" and len(parts) == 4:
+            value = resource
+        else:
+            value = source.read(operation, target)
+            if operation == "entity" and not _has_xid(value, parts):
+                raise FederationError("invalid_package", "Source returned different entity metadata")
         return {"origin": source.context, "target": target, "value": value}
     raise FederationError("not_found", "Resource absent from every configured source")

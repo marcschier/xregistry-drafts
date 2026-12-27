@@ -7,7 +7,8 @@ import re
 from urllib.parse import quote, urljoin, urlsplit
 
 from workingdrafts.federation.tools.federation_examples import (
-    FederationError, resource_type, select_label, validate_profile, validate_xid,
+    FederationError, resource_type, same_xid, select_label, validate_profile,
+    validate_xid, xid_parts,
 )
 
 CORE_NOT_FOUND = "https://github.com/xregistry/spec/blob/main/core/spec.md#not_found"
@@ -26,14 +27,13 @@ def request_url(endpoint, modelsource, operation, target):
         return endpoint.rstrip("/") + "/" + operation
     _require(operation in ("entity", "collection", "document"),
              "Unknown read operation", "unsupported_operation")
-    validate_xid(target, collection=operation == "collection")
-    parts = [] if target == "/" else target[1:].split("/")
+    parts = xid_parts(target, collection=operation == "collection")
     groups = modelsource.get("groups", {})
     if parts:
         _require(parts[0] in groups, "Unknown Group type")
     definition = None
     if len(parts) >= 3:
-        resource_xid = "/" + "/".join(parts[:3] + [parts[3] if len(parts) > 3 else "_"])
+        resource_xid = "/" + "/".join((*parts[:3], parts[3] if len(parts) > 3 else "_"))
         group_name, resource_name = resource_type(modelsource, resource_xid)
         definition = groups[group_name]["resources"][resource_name]
     document_target = definition is not None and len(parts) in (4, 6)
@@ -316,7 +316,6 @@ def interpret_transcript(
             discarded = partial.pop(url)["data"]
         if isinstance(body, dict):
             if "xid" in body:
-                validate_xid(body["xid"])
                 base_path = urlsplit(endpoint).path.rstrip("/")
                 request_path = urlsplit(url).path
                 _require(request_path == base_path or request_path.startswith(base_path + "/"),
@@ -324,7 +323,7 @@ def interpret_transcript(
                 target = request_path[len(base_path):] or "/"
                 if target.endswith("$details"):
                     target = target[:-8]
-                _require(body["xid"] == target, "Response XID differs from request")
+                _require(same_xid(body["xid"], target), "Response XID differs from request")
             if "specversion" in body:
                 _require(body["specversion"] in supported_specversions,
                          "Unsupported Core version", "unsupported_version")
@@ -349,7 +348,9 @@ def interpret_transcript(
                 for key, entity in body.items():
                     _require(isinstance(entity, dict), "Collection member is not metadata")
                     if "xid" in entity:
-                        _require(entity["xid"] == collection_scope + "/" + key,
+                        _require(isinstance(key, str) and key.isascii(), "Invalid collection member ID")
+                        member_xid = collection_scope + "/" + quote(key, safe="")
+                        _require(same_xid(entity["xid"], member_xid),
                                  "Collection member XID disagrees with its key")
                     _require(key not in members or _same_metadata(members[key], entity),
                              "Conflicting collection member", "inconsistent_snapshot")

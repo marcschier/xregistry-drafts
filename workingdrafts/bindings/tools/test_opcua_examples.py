@@ -459,6 +459,32 @@ def test_opcua_read_sequence_vectors_execute_services(case):
     assert case["input"] == before
 
 
+@pytest.mark.parametrize("target_suffix,selected_suffix,versionid,code", [
+    ("/%69tem/versions/v1", "/item/versions/v1", "v1", None),
+    ("/%69tem", "/item/%76ersions/%761", "v1", None),
+    ("/item/versions/%761", "/item/versions/%761", "v1", None),
+    ("/item/versions/v1", "/Item/versions/v1", "v1", "integrity_error"),
+    ("/item/versions/%761", "/item/versions/%761", "V1", "integrity_error"),
+    ("/item/versions/v1", "/item%2Fversions/v1", "v1", "invalid_package"),
+])
+def test_opcua_document_matches_decoded_selection_and_literal_version_id(
+    target_suffix, selected_suffix, versionid, code,
+):
+    case = next(case for case in SEQUENCES["cases"] if case["name"] == "default-v1-short-chunks")
+    sequence = copy.deepcopy(case["input"]["sequence"])
+    prefix = "/documents/main/assets"
+    sequence["request"]["target"] = prefix + target_suffix
+    sequence["selectedXid"] = prefix + selected_suffix
+    sequence["before"]["versionid"] = sequence["after"]["versionid"] = versionid
+    if code is None:
+        result = ua.interpret_read_sequence(sequence)
+        assert result == {**case["expected"], "selectedXid": sequence["selectedXid"]}
+    else:
+        with pytest.raises(FederationError) as error:
+            ua.interpret_read_sequence(sequence)
+        assert error.value.code == code
+
+
 @pytest.mark.parametrize(
     ("parameters", "code"),
     [

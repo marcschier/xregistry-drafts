@@ -19,7 +19,7 @@ from urllib.parse import quote, unquote, urlsplit
 from uuid import UUID
 
 from workingdrafts.federation.tools.federation_examples import (
-    FederationError, validate_profile, validate_xid,
+    FederationError, validate_profile, validate_xid, xid_parts,
 )
 
 
@@ -406,7 +406,7 @@ def _request(sequence):
     operation, target = request["operation"], request["target"]
     if operation not in ("entity", "collection", "document", "model", "capabilities"):
         raise FederationError("unsupported_operation", "Unknown read operation")
-    validate_xid(target, collection=operation == "collection")
+    parts = xid_parts(target, collection=operation == "collection")
     if operation in ("model", "capabilities") and target != "/":
         raise FederationError("invalid_package", "Model/capabilities target must be /")
     if operation in ("model", "capabilities") and sequence["kind"] not in ("metadata", "file"):
@@ -419,24 +419,24 @@ def _request(sequence):
         return None
     if sequence["kind"] != "file":
         raise FederationError("invalid_package", "Document requires a file sequence")
-    parts = target[1:].split("/")
     if len(parts) not in (4, 6):
         raise FederationError("unsupported_operation", "Document target is not a Resource/Version")
     selected = sequence.get("selectedXid")
     if selected is None:
         raise FederationError("invalid_package", "Missing selected Version XID observation")
-    validate_xid(selected)
-    expected = target
+    selected_parts = xid_parts(selected)
+    expected = parts
     if len(parts) == 4:
         default = _object(sequence.get("before", {}), "default selection").get("defaultversionid")
         if not isinstance(default, str) or not default:
             raise FederationError("unsupported_operation", "No readable default-Version mapping")
-        expected += "/versions/" + default
-        validate_xid(expected)
-    if selected != expected:
+        if not default.isascii():
+            raise FederationError("invalid_package", "Invalid default Version ID")
+        expected = xid_parts(target + "/versions/" + quote(default, safe=""))
+    if selected_parts != expected:
         raise FederationError("integrity_error", "Selected Version does not match requested Version")
     before = _object(sequence.get("before", {}), "Version observation")
-    if "versionid" in before and before["versionid"] != selected.rsplit("/", 1)[1]:
+    if "versionid" in before and before["versionid"] != selected_parts[-1]:
         raise FederationError("integrity_error", "Version identifier observation differs from selected XID")
     return selected
 

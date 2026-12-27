@@ -41,6 +41,8 @@ DOCUMENT_MEDIA_TYPE = "application/vnd.xregistry.document.v1"
 EMPTY_MEDIA_TYPE = "application/vnd.oci.empty.v1+json"
 MAX_DESCRIPTORS = 256
 MAX_INDEX_BYTES = 1_048_576
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_TOTAL_BYTES = 128 * 1024 * 1024
 CORE_VERSION = "1.0-rc4"
 PREFIX = "io.xregistry.oci."
 ARTIFACT_TYPES = {
@@ -333,11 +335,15 @@ def _layout_root(path: str | Path) -> Path:
 
 
 def _read_file(
-    path: Path, *, missing: str = "invalid_package", max_bytes: int | None = None
+    path: Path, *, missing: str = "invalid_package", max_bytes: int | None = None,
+    expected_size: int | None = None,
 ) -> bytes:
     try:
+        limit = expected_size if expected_size is not None else max_bytes
         with path.open("rb") as stream:
-            data = stream.read() if max_bytes is None else stream.read(max_bytes + 1)
+            data = stream.read() if limit is None else stream.read(limit + 1)
+        if expected_size is not None and len(data) != expected_size:
+            _fail("integrity_error", f"Descriptor size mismatch: {path}")
         if max_bytes is not None and len(data) > max_bytes:
             _fail("limit_exceeded", f"File exceeds {max_bytes} bytes: {path}")
         return data
@@ -696,7 +702,7 @@ class _Builder:
             with path.open("xb") as output:
                 output.write(data)
         except FileExistsError:
-            if _read_file(path) != data:
+            if _read_file(path, expected_size=len(data)) != data:
                 _fail("integrity_error", "Existing content-addressed blob has wrong bytes")
         descriptor = {"mediaType": media_type, "digest": digest, "size": len(data)}
         if artifact is not None:
@@ -785,7 +791,9 @@ def build_layout(
     if entry_path.exists() != layout_path.exists():
         _fail("invalid_package", "Incomplete preexisting layout entry point")
     if entry_path.exists():
-        header = _object(decode_json(_read_file(layout_path)), "oci-layout")
+        header = _object(
+            decode_json(_read_file(layout_path, max_bytes=MAX_FILE_BYTES)), "oci-layout"
+        )
         if header.get("imageLayoutVersion") != "1.0.0":
             _fail("unsupported_version", "Unsupported image layout version")
         head = check_index(_read_file(entry_path, max_bytes=MAX_INDEX_BYTES), profile=False)
@@ -850,7 +858,10 @@ def _is_registry_root_entry(descriptor: dict) -> bool:
 
 
 class FixtureLayout:
-    """A pinned, offline graph reader with an observable, verified fetch cache."""
+    """A pinned, offline graph reader with an observable, verified fetch cache.
+
+    The total byte budget covers bootstrap files and uncached blobs.
+    """
 
     def __init__(
         self,
@@ -860,17 +871,26 @@ class FixtureLayout:
         trace: list[dict] | None = None,
         max_depth: int = 64,
         max_objects: int = 100_000,
+        max_file_bytes: int = MAX_FILE_BYTES,
+        max_total_bytes: int = MAX_TOTAL_BYTES,
     ):
         if type(max_depth) is not int or max_depth < 1:
             _fail("limit_exceeded", "max_depth must be positive")
         if type(max_objects) is not int or max_objects < 1:
             _fail("limit_exceeded", "max_objects must be positive")
+        for name, value in (
+            ("max_file_bytes", max_file_bytes), ("max_total_bytes", max_total_bytes)
+        ):
+            if type(value) is not int or not 1 <= value < sys.maxsize:
+                _fail("limit_exceeded", f"Invalid {name} budget")
         self.path = _layout_root(path)
         self.trace = [] if trace is None else trace
         if not isinstance(self.trace, list):
             _fail("invalid_package", "trace must be a list")
         self.max_depth = max_depth
         self.max_objects = max_objects
+        self.max_file_bytes = max_file_bytes
+        self._remaining_bytes = max_total_bytes
         self._bytes: dict[str, bytes] = {}
         self._inventory: dict[str, dict] = {}
         self._registry: dict | None = None
@@ -895,10 +915,7 @@ class FixtureLayout:
                     _fail("invalid_package", "Conflicting descriptors for root digest")
             else:
                 relative = Path("blobs") / "sha256" / reference[7:]
-                data = _read_file(
-                    _safe_path(self.path, relative), missing="not_found",
-                    max_bytes=MAX_INDEX_BYTES,
-                )
+                data = self._read_limited(relative, is_index=True, missing="not_found")
                 descriptor = {
                     "mediaType": INDEX_MEDIA_TYPE, "digest": reference, "size": len(data),
                 }
@@ -932,11 +949,25 @@ class FixtureLayout:
         self.root_digest = self.root_descriptor["digest"]
         self._entity_node(self.root_descriptor, "registry", "/")
 
-    def _bootstrap(self, name: str) -> bytes:
+    def _read_limited(
+        self, relative: Path, *, is_index: bool = False, expected_size: int | None = None,
+        missing: str = "invalid_package",
+    ) -> bytes:
+        file_limit = min(self.max_file_bytes, MAX_INDEX_BYTES) if is_index else self.max_file_bytes
+        if expected_size is not None and expected_size > file_limit:
+            _fail("limit_exceeded", f"Descriptor exceeds per-file byte budget: {relative}")
+        if (expected_size if expected_size is not None else 1) > self._remaining_bytes:
+            _fail("limit_exceeded", "Fixture byte budget exhausted")
         data = _read_file(
-            _safe_path(self.path, Path(name)),
-            max_bytes=MAX_INDEX_BYTES if name == "index.json" else None,
+            _safe_path(self.path, relative), missing=missing,
+            max_bytes=min(file_limit, self._remaining_bytes) if expected_size is None else None,
+            expected_size=expected_size,
         )
+        self._remaining_bytes -= len(data)
+        return data
+
+    def _bootstrap(self, name: str) -> bytes:
+        data = self._read_limited(Path(name), is_index=name == "index.json")
         self.trace.append({"path": name, "route": "layout", "size": len(data)})
         return data
 
@@ -970,9 +1001,9 @@ class FixtureLayout:
         if data is None:
             if len(self._bytes) >= self.max_objects:
                 _fail("limit_exceeded", "Fixture object budget exhausted")
-            data = _read_file(
-                _safe_path(self.path, Path("blobs") / "sha256" / digest[7:]),
-                max_bytes=MAX_INDEX_BYTES if is_index else None,
+            data = self._read_limited(
+                Path("blobs") / "sha256" / digest[7:],
+                is_index=is_index, expected_size=descriptor["size"],
             )
         return self._accept(descriptor, data)
 

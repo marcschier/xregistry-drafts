@@ -565,7 +565,7 @@ def resolve_local_xref(registry, source_xid):
     source_type = resource_type(modelsource, source_xid)
 
     def lookup(xid):
-        group_type, group_id, resource_name, resource_id = xid[1:].split("/")
+        group_type, group_id, resource_name, resource_id = xid_parts(xid)
         return (
             registry.get(group_type, {}).get(group_id, {})
             .get(resource_name, {}).get(resource_id)

@@ -323,6 +323,63 @@ def test_http_native_read_mappings_preserve_nonroot_base_and_view(case):
         assert url.startswith("https://first.example.com/services/xreg/")
 
 
+def test_http_url_decodes_xid_components_before_model_lookup_and_quoting():
+    endpoint, model = MAPPING["endpoint"], MAPPING["modelsource"]
+    assert request_url(endpoint, model, "entity", "/documents/main/assets/%69tem") == (
+        endpoint + "documents/main/assets/item$details"
+    )
+    assert request_url(
+        endpoint, model, "entity", "/%64ocuments/%6Dain/%61ssets/Item%3A1/%76ersions/%761",
+    ) == endpoint + "documents/main/assets/Item:1/versions/v1$details"
+    with pytest.raises(FederationError, match="Invalid XID component"):
+        request_url(endpoint, model, "entity", "/documents/main/assets/item%2Fmeta")
+
+
+@pytest.mark.parametrize("returned,valid", [
+    ("/documents/main/assets/item", True),
+    ("/documents/main/assets/%69tem", True),
+    ("/documents/main/assets/Item", False),
+    ("/documents/main/assets/item%2Fmeta", False),
+])
+def test_http_entity_matches_decoded_xid_without_rewriting_metadata(returned, valid):
+    endpoint = MAPPING["endpoint"]
+    metadata = {"xid": returned, "assetid": "item"}
+    transcript = {"endpoint": endpoint, "exchanges": [{
+        "request": {"url": endpoint + "documents/%6Dain/assets/%69tem$details"},
+        "response": {"status": 200, "json": metadata},
+    }]}
+    if valid:
+        assert interpret_transcript(transcript)["value"] == metadata
+    else:
+        with pytest.raises(FederationError) as error:
+            interpret_transcript(transcript)
+        assert error.value.code == "invalid_package"
+
+
+@pytest.mark.parametrize("key,returned,valid", [
+    ("item", "/documents/main/assets/%69tem", True),
+    ("item", "/documents/main/assets/Item", False),
+    ("%69tem", "/documents/%6Dain/assets/%69tem", False),
+    ("item/meta", "/documents/%6Dain/assets/item/meta", False),
+])
+def test_http_collection_matches_decoded_xid_against_literal_member_id(key, returned, valid):
+    endpoint = MAPPING["endpoint"]
+    metadata = {"xid": returned, "labels": {"stage": "production"}}
+    transcript = {
+        "endpoint": endpoint, "selector": {"label": "stage", "value": "PRODUCTION"},
+        "exchanges": [{
+            "request": {"url": endpoint + "documents/%6Dain/assets"},
+            "response": {"status": 200, "json": {key: metadata}},
+        }],
+    }
+    if valid:
+        assert interpret_transcript(transcript)["value"] == metadata
+    else:
+        with pytest.raises(FederationError) as error:
+            interpret_transcript(transcript)
+        assert error.value.code == "invalid_package"
+
+
 @pytest.mark.parametrize("name,code", [
     ("later-page-ambiguity", "ambiguous"),
     ("changed-default", "inconsistent_snapshot"),
