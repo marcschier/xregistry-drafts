@@ -5773,6 +5773,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
@@ -6084,6 +6085,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
@@ -6449,6 +6451,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
@@ -6720,6 +6723,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation."
@@ -7501,6 +7505,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -7692,6 +7697,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -7914,6 +7920,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -8154,6 +8161,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -8372,6 +8380,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -9036,6 +9045,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -9218,6 +9228,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -9431,6 +9442,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -9662,6 +9674,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",
@@ -9871,6 +9884,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "The authorized compatibility line. The incremental profile fixes the effective line, including absence, at Version creation.",

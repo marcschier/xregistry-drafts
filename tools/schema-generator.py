@@ -51,6 +51,8 @@ avro_generic_record = {
 }
 
 
+avro_timestamp = {"type": "long", "logicalType": "timestamp-millis"}
+
 avro_type_mapping = {
     "string": {"type": "string"},
     "stringtemplate": {"type": "string"},
@@ -66,7 +68,7 @@ avro_type_mapping = {
     "array": {"type":{"type": "array", "items": ""}},
     "uritemplate": {"type": "string"},
     "binary": {"type": "bytes"},
-    "timestamp": {"type": {"type":"int", "logicalType": "timestamp-millis"}},
+    "timestamp": {"type": avro_timestamp},
     "any": {"type": avro_generic_record_qualified_name},
     "var": {"type": avro_generic_record_qualified_name},
     "xid": {"type": "string"}
@@ -81,7 +83,7 @@ json_type_mapping = {
     "uriabsolute": {
         "type": "string", "format": "uri",
         "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
-        "not": {"pattern": "[#\\s]"},
+        "not": {"type": "string", "pattern": "[#\\s]"},
     },
     "url": {"type": "string", "format": "uri-reference"},
     "xid": {"type": "string", "format": "uri-reference"},
@@ -116,6 +118,16 @@ json_structure_type_mapping = {
     "var": "any"
 }
 
+registry_attributes = {
+    "registryid": {"type": "string"},
+    "specversion": {"type": "string"},
+    "shortself": {"type": "url"},
+    "icon": {"type": "url"},
+    "capabilities": {"type": "object"},
+    "model": {"type": "object"},
+    "modelsource": {"type": "object"},
+}
+
 json_common_attributes = {
     "name": {"type": "string", "description": "Name of the object"},
     "epoch": {"type": "integer", "minimum": 0, "description": "Optimistic concurrency update counter"},
@@ -136,8 +148,8 @@ avro_common_attributes = [
     {"name": "description", "type": ["string", "null"], "doc": "Description of the object"},
     {"name": "documentation", "type": ["string", "null"], "doc": "URI of the documentation of the object"},
     {"name": "labels", "type": { "type": "map", "values": ["string", "null"]} , "doc": "Labels for the object"},
-    {"name": "createdat", "type": [{"type":"int", "logicalType": "time-millis"}, "null"], "doc": "Time of the object creation"},
-    {"name": "modifiedat", "type": [{"type":"int", "logicalType": "time-millis"},"null"], "doc": "Time of the object modification"}
+    {"name": "createdat", "type": [avro_timestamp, "null"], "doc": "Time of the object creation"},
+    {"name": "modifiedat", "type": [avro_timestamp, "null"], "doc": "Time of the object modification"}
 ]
 
 
@@ -1050,7 +1062,52 @@ def generate_openapi(model_definition):
                 has_document = resource.get("hasdocument", True)
                 metadata_paths = [resource_path + "$details"]
                 if not has_document:
-                    # Core treats the suffix as absent for metadata-only types.
+                    bare = openapi["paths"][resource_path]
+                    details = openapi["paths"][resource_path + "$details"]
+                    version = openapi["paths"][resource_path + "/versions/{versionid}"]
+                    for path_item in (bare, version):
+                        path_item["parameters"] = [
+                            parameter for parameter in path_item["parameters"]
+                            if parameter.get("name") != "meta"
+                        ]
+                    bare["get"]["description"] = "Gets the Resource metadata."
+                    version["get"]["description"] = "Gets the selected Version metadata."
+                    for method in ("put", "post"):
+                        bare[method] = {
+                            **copy.deepcopy(details[method]),
+                            "operationId": bare[method]["operationId"],
+                        }
+                    for path_item in (bare, details, version):
+                        is_version = path_item is version
+                        response_type = schema_name + ("Version" if is_version else "")
+                        for method, suffix in (("put", "WriteInput"), ("patch", "PatchInput")):
+                            if method == "put" and not is_version:
+                                continue
+                            template = bare["put"] if is_version else path_item["put"]
+                            action = {"put": "Creates or updates", "patch": "Patches"}[method]
+                            operation = copy.deepcopy(template)
+                            if is_version:
+                                entity = "Version"
+                                operation_id = version["get"]["operationId"][3:]
+                            else:
+                                entity = "Resource"
+                                operation_id = template["operationId"][3:]
+                            operation.update({
+                                "operationId": method + operation_id,
+                                "summary": f"{action} {entity} metadata",
+                                "description": f"{action} {entity} metadata. "
+                                               "An epoch guard travels in the JSON body.",
+                            })
+                            operation["requestBody"]["description"] = (
+                                f"The {'partial ' if method == 'patch' else ''}{entity} metadata."
+                            )
+                            operation["requestBody"]["content"]["application/json"]["schema"] = {
+                                "$ref": f"#/components/schemas/{response_type}{suffix}"
+                            }
+                            operation["responses"]["200"] = copy.deepcopy(
+                                path_item["get"]["responses"]["200"]
+                            )
+                            path_item[method] = operation
                     metadata_paths.append(resource_path)
                 for metadata_path in metadata_paths:
                     metadata_operations = openapi["paths"][metadata_path]
@@ -2071,6 +2128,7 @@ def generate_json_structure(model_definition, schema_id='', schema_name='') -> d
             schema["enum"] = copy.deepcopy(definition["enum"])
 
     def value_schema(definition, namespace, suggested_name, require_reference=False):
+        nonlocal requires_validation
         reject_container_value_set(suggested_name, definition)
         value_type = definition["type"]
         if value_type == "object":
@@ -2105,6 +2163,9 @@ def generate_json_structure(model_definition, schema_id='', schema_name='') -> d
         if value_type not in json_structure_type_mapping:
             raise ValueError(f"Unsupported JSON Structure type: {value_type}")
         schema = {"type": json_structure_type_mapping[value_type]}
+        if value_type == "uriabsolute":
+            schema["pattern"] = r"^[A-Za-z][A-Za-z0-9+.-]*:[^#\s]*$"
+            requires_validation = True
         apply_annotations(schema, definition)
         return schema
 
@@ -2174,13 +2235,11 @@ def generate_json_structure(model_definition, schema_id='', schema_name='') -> d
         "createdat": {"type": "timestamp", "description": "Creation time"},
         "modifiedat": {"type": "timestamp", "description": "Modification time"}
     }
-    registry_attributes = model_definition.get("attributes", {})
-    if registry_attributes:
-        root_name = type_identifier(schema_name or "xRegistryDocument")
-        root_schema = object_schema(registry_attributes, "Registry", root_name)
-    else:
-        root_schema = {"type": "object", "properties": {}, "additionalProperties": False}
-    root_properties = root_schema.setdefault("properties", {})
+    root_name = type_identifier(schema_name or "xRegistryDocument")
+    root_schema = object_schema({
+        **common_attributes, **registry_attributes, **model_definition.get("attributes", {}),
+    }, "Registry", root_name)
+    root_properties = root_schema["properties"]
     group_metadata = {}
     groups = model_definition.get("groups", {})
 
@@ -2340,11 +2399,9 @@ def generate_json_structure(model_definition, schema_id='', schema_name='') -> d
             "type": "map",
             "values": reference(namespace, group_type_name)
         }
+        root_properties[group_plural + "url"] = {"type": "uri"}
+        root_properties[group_plural + "count"] = {"type": "uint32"}
 
-    root_schema = {
-        "type": "object", "properties": root_properties,
-        "additionalProperties": False,
-    } if root_properties else closed_empty_schema()
     extensions = ["JSONStructureAlternateNames"]
     if requires_validation:
         extensions.append("JSONStructureValidation")
@@ -2396,8 +2453,8 @@ def generate_avro_schema(model_definition) -> dict:
         return False
 
     # Check if GenericRecord is needed in the entire model
-    registry_attributes = model_definition.get("attributes", {})
-    generic_record_needed = needs_generic_record(registry_attributes)
+    root_attributes = {**registry_attributes, **model_definition.get("attributes", {})}
+    generic_record_needed = needs_generic_record(root_attributes)
     for _, group in model_definition.get("groups", {}).items():
         if "attributes" in group and needs_generic_record(group["attributes"]):
             generic_record_needed = True
@@ -2449,6 +2506,11 @@ def generate_avro_schema(model_definition) -> dict:
                 return f"{schema['namespace']}.{schema['name']}"
             return {key: reference_named_types(value) for key, value in schema.items()}
         return schema
+
+    def allow_missing(field):
+        branches = field["type"] if isinstance(field["type"], list) else [field["type"]]
+        field["type"] = ["null", *[branch for branch in branches if branch != "null"]]
+        field["default"] = None
 
     def handle_item(resource_schema, type, item, name, namespace="io.xregistry"):
         symbols = avro_enum_symbols(item_enum(name, item))
@@ -2658,8 +2720,12 @@ def generate_avro_schema(model_definition) -> dict:
         }
         document_properties.append(generic_record_field)
 
-    group_namespace = document_type["namespace"]
-    handle_attributes(document_type, registry_attributes, "Document")
+    root_metadata = {"fields": copy.deepcopy(avro_common_attributes)}
+    handle_attributes(root_metadata, root_attributes, "Document")
+    for field in root_metadata["fields"]:
+        if not root_attributes.get(field["name"], {}).get("required", False):
+            allow_missing(field)
+    document_properties.extend(root_metadata["fields"])
 
     for key, group in model_definition.get("groups", {}).items():
         if "plural" not in group: group["plural"] = key
@@ -2703,18 +2769,22 @@ def generate_avro_schema(model_definition) -> dict:
                 resource_version_schema["name"] = pascal(resource_name)+"VersionType"
                 overlay = {"fields": copy.deepcopy(version_fields)}
                 handle_attributes(overlay, attributes, f"{group_namespace}.{resource['plural']}")
+                optional_names = {
+                    camel(pascal(name)) for name, definition in attributes.items()
+                    if name != "*" and not definition.get("required", False)
+                }
                 for field in overlay["fields"]:
                     version_field = copy.deepcopy(field)
                     version_field["type"] = reference_named_types(version_field["type"])
+                    if field["name"] in optional_names:
+                        allow_missing(version_field)
                     for index, existing in enumerate(resource_version_schema["fields"]):
                         if existing["name"] == version_field["name"]:
                             resource_version_schema["fields"][index] = version_field
                             break
                     else:
                         resource_version_schema["fields"].append(version_field)
-                    branches = field["type"] if isinstance(field["type"], list) else [field["type"]]
-                    field["type"] = ["null", *[branch for branch in branches if branch != "null"]]
-                    field["default"] = None
+                    allow_missing(field)
                     for index, existing in enumerate(resource_schema["fields"]):
                         if existing["name"] == field["name"]:
                             resource_schema["fields"][index] = field
@@ -2770,7 +2840,11 @@ def generate_avro_schema(model_definition) -> dict:
                 "values": group_schema
             }
         }
-        document_properties.append(groups_schema)
+        document_properties.extend([
+            groups_schema,
+            {"name": camel(groups_name + "url"), "type": ["null", "string"], "default": None},
+            {"name": camel(groups_name + "count"), "type": ["null", "long"], "default": None},
+        ])
 
     return document_type
 

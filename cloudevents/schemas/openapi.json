@@ -2382,6 +2382,56 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         }
+      },
+      "patch": {
+        "summary": "Patches Resource metadata",
+        "operationId": "patchMessagegroupMessageDetails",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Patches Resource metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The partial Resource metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messagePatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource metadata document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       }
     },
     "/endpoints/{groupid}/messages/{resourceid}$details": {
@@ -2544,6 +2594,56 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         }
+      },
+      "patch": {
+        "summary": "Patches Resource metadata",
+        "operationId": "patchEndpointMessagesDetails",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Patches Resource metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The partial Resource metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messagePatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource metadata document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       }
     },
     "/schemagroups/{groupid}/schemas/{resourceid}$details": {
@@ -2721,15 +2821,6 @@
         },
         {
           "in": "query",
-          "name": "meta",
-          "description": "If true, operate on the resource metadata sub-object (see spec: Resource Metadata vs Resource Document).",
-          "required": false,
-          "schema": {
-            "type": "boolean"
-          }
-        },
-        {
-          "in": "query",
           "name": "setdefaultversionid",
           "description": "Specifies the versionid to be set as the default version. (See spec: Default Version of a Resource)",
           "required": false,
@@ -2752,7 +2843,7 @@
         "tags": [
           "Resource"
         ],
-        "description": "Gets the resource (default version). Supports $details view via the 'doc' query parameter. (See spec: Retrieving a Resource and Retrieving a Resource as Metadata)",
+        "description": "Gets the Resource metadata.",
         "responses": {
           "200": {
             "description": "The resource.",
@@ -2788,30 +2879,14 @@
         }
       },
       "put": {
+        "summary": "Create or update resource metadata",
         "operationId": "putMessagegroupMessage",
         "tags": [
           "Resource"
         ],
-        "description": "Creates or updates a resource. Epoch guards belong in JSON metadata for metadata-view writes or in the xRegistry-epoch header for document-view writes, not in the query string. Resource Meta guards use meta.epoch in Resource metadata; they are distinct from the selected Version's epoch.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
-            "$ref": "#/components/parameters/ignore"
-          }
-        ],
+        "description": "Creates or updates the resource through its xRegistry metadata view. The $details suffix selects the metadata; when the resource type has 'hasdocument' false the suffix is optional and the bare path behaves identically. An epoch guard travels in the JSON body, not in a header or the query string. (See spec: Resource Metadata vs Resource Document)",
         "requestBody": {
-          "description": "The resource document or xRegistry metadata (depending on URL suffix $details).",
+          "description": "The xRegistry metadata of the resource.",
           "content": {
             "application/json": {
               "schema": {
@@ -2822,27 +2897,7 @@
         },
         "responses": {
           "200": {
-            "description": "The updated resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/message"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "The created resource.",
-            "headers": {
-              "Location": {
-                "description": "The self URL of the newly created resource.",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "format": "uri-reference"
-                }
-              }
-            },
+            "description": "The updated resource metadata document.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2866,15 +2921,20 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       },
       "post": {
-        "summary": "Post new resource version",
-        "description": "Creates a new version of the resource. If the resource does not exist, it is created at version 1; if it exists, the new version is created (default version may be updated using setdefaultversionid). (See spec: Creating or Updating Resources and Versions, Default Version of a Resource)",
+        "summary": "Create or update a version through the resource metadata view",
         "operationId": "postMessagegroupMessage",
         "tags": [
           "Resource"
         ],
+        "description": "Creates or updates a single version of the resource through its xRegistry metadata view. The body is a version serialization; resource-level read-only attributes such as 'versionscount' MAY be present and MUST be silently ignored. (See spec: Creating or Updating Entities)",
         "parameters": [
           {
             "in": "query",
@@ -2886,23 +2946,11 @@
             }
           },
           {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
             "$ref": "#/components/parameters/ignore"
           }
         ],
         "requestBody": {
-          "description": "The new resource version document or xRegistry metadata.",
+          "description": "The xRegistry metadata of the version to create or update.",
           "content": {
             "application/json": {
               "schema": {
@@ -2912,12 +2960,12 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "The created resource version.",
+          "200": {
+            "description": "The created or updated version metadata document.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/message"
+                  "$ref": "#/components/schemas/messageVersion"
                 }
               }
             }
@@ -2985,6 +3033,65 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         }
+      },
+      "patch": {
+        "summary": "Patches Resource metadata",
+        "operationId": "patchMessagegroupMessage",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Patches Resource metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The partial Resource metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messagePatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource.",
+            "headers": {
+              "Content-Location": {
+                "description": "Permalink location of the returned version.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       }
     },
     "/endpoints/{groupid}/messages/{resourceid}": {
@@ -2997,15 +3104,6 @@
         },
         {
           "$ref": "#/components/parameters/specversion"
-        },
-        {
-          "in": "query",
-          "name": "meta",
-          "description": "If true, operate on the resource metadata sub-object (see spec: Resource Metadata vs Resource Document).",
-          "required": false,
-          "schema": {
-            "type": "boolean"
-          }
         },
         {
           "in": "query",
@@ -3031,7 +3129,7 @@
         "tags": [
           "Resource"
         ],
-        "description": "Gets the resource (default version). Supports $details view via the 'doc' query parameter. (See spec: Retrieving a Resource and Retrieving a Resource as Metadata)",
+        "description": "Gets the Resource metadata.",
         "responses": {
           "200": {
             "description": "The resource.",
@@ -3067,30 +3165,14 @@
         }
       },
       "put": {
+        "summary": "Create or update resource metadata",
         "operationId": "putEndpointMessages",
         "tags": [
           "Resource"
         ],
-        "description": "Creates or updates a resource. Epoch guards belong in JSON metadata for metadata-view writes or in the xRegistry-epoch header for document-view writes, not in the query string. Resource Meta guards use meta.epoch in Resource metadata; they are distinct from the selected Version's epoch.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
-            "$ref": "#/components/parameters/ignore"
-          }
-        ],
+        "description": "Creates or updates the resource through its xRegistry metadata view. The $details suffix selects the metadata; when the resource type has 'hasdocument' false the suffix is optional and the bare path behaves identically. An epoch guard travels in the JSON body, not in a header or the query string. (See spec: Resource Metadata vs Resource Document)",
         "requestBody": {
-          "description": "The resource document or xRegistry metadata (depending on URL suffix $details).",
+          "description": "The xRegistry metadata of the resource.",
           "content": {
             "application/json": {
               "schema": {
@@ -3101,27 +3183,7 @@
         },
         "responses": {
           "200": {
-            "description": "The updated resource.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/message"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "The created resource.",
-            "headers": {
-              "Location": {
-                "description": "The self URL of the newly created resource.",
-                "required": true,
-                "schema": {
-                  "type": "string",
-                  "format": "uri-reference"
-                }
-              }
-            },
+            "description": "The updated resource metadata document.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3145,15 +3207,20 @@
           "500": {
             "$ref": "#/components/responses/InternalServerError"
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       },
       "post": {
-        "summary": "Post new resource version",
-        "description": "Creates a new version of the resource. If the resource does not exist, it is created at version 1; if it exists, the new version is created (default version may be updated using setdefaultversionid). (See spec: Creating or Updating Resources and Versions, Default Version of a Resource)",
+        "summary": "Create or update a version through the resource metadata view",
         "operationId": "postEndpointMessages",
         "tags": [
           "Resource"
         ],
+        "description": "Creates or updates a single version of the resource through its xRegistry metadata view. The body is a version serialization; resource-level read-only attributes such as 'versionscount' MAY be present and MUST be silently ignored. (See spec: Creating or Updating Entities)",
         "parameters": [
           {
             "in": "query",
@@ -3165,23 +3232,11 @@
             }
           },
           {
-            "$ref": "#/components/parameters/inline"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/doc"
-          },
-          {
-            "$ref": "#/components/parameters/specversion"
-          },
-          {
             "$ref": "#/components/parameters/ignore"
           }
         ],
         "requestBody": {
-          "description": "The new resource version document or xRegistry metadata.",
+          "description": "The xRegistry metadata of the version to create or update.",
           "content": {
             "application/json": {
               "schema": {
@@ -3191,12 +3246,12 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "The created resource version.",
+          "200": {
+            "description": "The created or updated version metadata document.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/message"
+                  "$ref": "#/components/schemas/messageVersion"
                 }
               }
             }
@@ -3264,6 +3319,65 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         }
+      },
+      "patch": {
+        "summary": "Patches Resource metadata",
+        "operationId": "patchEndpointMessages",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Patches Resource metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The partial Resource metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messagePatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource.",
+            "headers": {
+              "Content-Location": {
+                "description": "Permalink location of the returned version.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/message"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       }
     },
     "/schemagroups/{groupid}/schemas/{resourceid}": {
@@ -4531,16 +4645,6 @@
           "$ref": "#/components/parameters/versionid"
         },
         {
-          "in": "query",
-          "name": "meta",
-          "description": "If true, operate on version metadata view ($details).",
-          "required": false,
-          "allowEmptyValue": true,
-          "schema": {
-            "type": "boolean"
-          }
-        },
-        {
           "$ref": "#/components/parameters/specversion"
         },
         {
@@ -4558,7 +4662,7 @@
         "tags": [
           "ResourceVersion"
         ],
-        "description": "Gets a specific version of a resource. Returns either the document (if not $details) or the metadata view. (See spec: Retrieving a Version and Retrieving a Version as Metadata)",
+        "description": "Gets the selected Version metadata.",
         "responses": {
           "200": {
             "description": "The resource version.",
@@ -4626,6 +4730,106 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         }
+      },
+      "put": {
+        "summary": "Creates or updates Version metadata",
+        "operationId": "putMessagegroupMessageVersion",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Creates or updates Version metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The Version metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messageVersionWriteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/messageVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Patches Version metadata",
+        "operationId": "patchMessagegroupMessageVersion",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Patches Version metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The partial Version metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messageVersionPatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/messageVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       }
     },
     "/endpoints/{groupid}/messages/{resourceid}/versions/{versionid}": {
@@ -4638,16 +4842,6 @@
         },
         {
           "$ref": "#/components/parameters/versionid"
-        },
-        {
-          "in": "query",
-          "name": "meta",
-          "description": "If true, operate on version metadata view ($details).",
-          "required": false,
-          "allowEmptyValue": true,
-          "schema": {
-            "type": "boolean"
-          }
         },
         {
           "$ref": "#/components/parameters/specversion"
@@ -4667,7 +4861,7 @@
         "tags": [
           "ResourceVersion"
         ],
-        "description": "Gets a specific version of a resource. Returns either the document (if not $details) or the metadata view. (See spec: Retrieving a Version and Retrieving a Version as Metadata)",
+        "description": "Gets the selected Version metadata.",
         "responses": {
           "200": {
             "description": "The resource version.",
@@ -4735,6 +4929,106 @@
             "$ref": "#/components/responses/InternalServerError"
           }
         }
+      },
+      "put": {
+        "summary": "Creates or updates Version metadata",
+        "operationId": "putEndpointMessagesVersion",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Creates or updates Version metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The Version metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messageVersionWriteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/messageVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Patches Version metadata",
+        "operationId": "patchEndpointMessagesVersion",
+        "tags": [
+          "Resource"
+        ],
+        "description": "Patches Version metadata. An epoch guard travels in the JSON body.",
+        "requestBody": {
+          "description": "The partial Version metadata.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/messageVersionPatchInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The resource version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/messageVersion"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ignore"
+          }
+        ]
       }
     },
     "/schemagroups/{groupid}/schemas/{resourceid}/versions/{versionid}": {

@@ -2,11 +2,83 @@
   "$schema": "https://json-structure.org/meta/extended/v0/#",
   "$id": "https://xregistry.io/xreg/xregistryspecs/message-v1/schemas/document-schema.struct.json",
   "$uses": [
-    "JSONStructureAlternateNames"
+    "JSONStructureAlternateNames",
+    "JSONStructureValidation"
   ],
   "name": "MessageRegistryDocument",
   "type": "object",
   "properties": {
+    "name": {
+      "type": "string",
+      "description": "Name of the object"
+    },
+    "epoch": {
+      "type": "uint32",
+      "description": "Optimistic concurrency update counter"
+    },
+    "self": {
+      "type": "uri",
+      "description": "URL of the object"
+    },
+    "xid": {
+      "type": "uri",
+      "description": "XID of the object"
+    },
+    "description": {
+      "type": "string",
+      "description": "Description of the object"
+    },
+    "documentation": {
+      "type": "uri",
+      "description": "Documentation URL"
+    },
+    "labels": {
+      "type": "map",
+      "values": {
+        "type": "string"
+      }
+    },
+    "createdat": {
+      "type": "datetime",
+      "description": "Creation time"
+    },
+    "modifiedat": {
+      "type": "datetime",
+      "description": "Modification time"
+    },
+    "registryid": {
+      "type": "string"
+    },
+    "specversion": {
+      "type": "string"
+    },
+    "shortself": {
+      "type": "uri"
+    },
+    "icon": {
+      "type": "uri"
+    },
+    "capabilities": {
+      "type": "map",
+      "values": {
+        "type": "any"
+      },
+      "maxEntries": 0
+    },
+    "model": {
+      "type": "map",
+      "values": {
+        "type": "any"
+      },
+      "maxEntries": 0
+    },
+    "modelsource": {
+      "type": "map",
+      "values": {
+        "type": "any"
+      },
+      "maxEntries": 0
+    },
     "messagegroups": {
       "type": "map",
       "values": {
@@ -14,6 +86,12 @@
           "$ref": "#/definitions/Messagegroups/Messagegroup"
         }
       }
+    },
+    "messagegroupsurl": {
+      "type": "uri"
+    },
+    "messagegroupscount": {
+      "type": "uint32"
     }
   },
   "additionalProperties": false,

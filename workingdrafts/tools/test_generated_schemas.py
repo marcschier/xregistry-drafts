@@ -51,7 +51,10 @@ class TestGeneratedSchemas:
             validate_spec(data)
         else:
             assert data['$schema'] == 'https://json-structure.org/meta/extended/v0/#'
-            assert data['$uses'] == ['JSONStructureAlternateNames']
+            assert 'JSONStructureAlternateNames' in data['$uses']
+            assert set(data['$uses']) <= {
+                'JSONStructureAlternateNames', 'JSONStructureValidation',
+            }
             assert data['type'] == 'object'
             assert data['additionalProperties'] is False
             identifier = re.compile(r'^[A-Za-z][A-Za-z0-9]*$')
@@ -223,12 +226,16 @@ class TestGeneratedSchemas:
         category = schema.fields_dict['categories'].type.values
         registry = category.fields_dict['registries'].type.values
         version = registry.fields_dict['versions'].type.schemas[1].values
+        version_items = {}
         for name in ('federationprofiles', 'relationships'):
             overlay = registry.fields_dict[name].type
             assert [branch.type for branch in overlay.schemas] == ['null', 'array']
-            assert overlay.schemas[1].items is version.fields_dict[name].type.items
-        profile = version.fields_dict['federationprofiles'].type.items
-        relationship = version.fields_dict['relationships'].type.items
+            version_type = version.fields_dict[name].type
+            assert [branch.type for branch in version_type.schemas] == ['null', 'array']
+            version_items[name] = version_type.schemas[1].items
+            assert overlay.schemas[1].items is version_items[name]
+        profile = version_items['federationprofiles']
+        relationship = version_items['relationships']
         assert profile.fields_dict['binding'].type.type == 'string'
         assert profile.fields_dict['endpoint'].type.type == 'string'
         parameters = profile.fields_dict['parameters'].type

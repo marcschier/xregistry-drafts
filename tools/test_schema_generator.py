@@ -67,7 +67,10 @@ class TestSchemaGenerator:
     def assert_json_structure(self, schema_data: dict):
         """Validate the structural invariants of generated JSON Structure."""
         assert schema_data['$schema'] == 'https://json-structure.org/meta/extended/v0/#'
-        assert schema_data['$uses'] == ['JSONStructureAlternateNames']
+        assert 'JSONStructureAlternateNames' in schema_data['$uses']
+        assert set(schema_data['$uses']) <= {
+            'JSONStructureAlternateNames', 'JSONStructureValidation',
+        }
         assert schema_data['type'] == 'object'
         assert schema_data['additionalProperties'] is False
 
@@ -152,7 +155,11 @@ class TestSchemaGenerator:
             with open(tmp_path, 'r', encoding='utf-8') as schema_file:
                 schema_data = json.load(schema_file)
             self.assert_json_structure(schema_data)
-            assert set(schema_data['properties']) == {
+            collections = {
+                name for name, prop in schema_data['properties'].items()
+                if prop['type'] == 'map' and isinstance(prop['values']['type'], dict)
+            }
+            assert collections == {
                 'endpoints', 'messagegroups', 'schemagroups'
             }
             assert set(schema_data['definitions']) == {
@@ -433,7 +440,7 @@ class TestSchemaGenerator:
         versions_field = next(f for f in message_type['fields'] if f['name'] == 'versions')
         version_type = versions_field['type'][1]['values']
         version_dataschema = next(f for f in version_type['fields'] if f['name'] == 'dataschema')
-        assert version_dataschema['type'] == 'io.xregistry.GenericRecord'
+        assert version_dataschema['type'] == ['null', 'io.xregistry.GenericRecord']
 
     # Tests matching Makefile schema generation commands
     def test_makefile_schema_json_schema_with_schema_id(self, schema_model, tools_dir):
@@ -543,22 +550,22 @@ class TestSchemaGenerator:
         api = self.generate_schema(model_path, 'openapi', tools_dir)
         path = '/schemagroups/{groupid}/schemas/{resourceid}'
         responses = api['paths'][path]['put']['responses']
-        created = responses['201']
         assert 'Location' not in responses['200'].get('headers', {})
-        assert created['headers']['Location']['required'] is True
         assert '303' not in responses
         if hasdocument:
+            created = responses['201']
+            assert created['headers']['Location']['required'] is True
             assert created['headers']['xRegistry-schemaid'] == responses['200']['headers']['xRegistry-schemaid']
             assert created['content']['application/octet-stream']['schema']['format'] == 'binary'
             validator = jsonschema.Draft7Validator(created['content']['application/json']['schema'])
             assert validator.is_valid({'domain': 'document'})
         else:
-            assert created['content'] == responses['200']['content']
-            for status in ('200', '201'):
-                assert not any(
-                    name.lower().startswith('xregistry-')
-                    for name in responses[status].get('headers', {})
-                )
+            assert '201' not in responses
+            assert set(responses['200']['content']) == {'application/json'}
+            assert not any(
+                name.lower().startswith('xregistry-')
+                for name in responses['200'].get('headers', {})
+            )
 
     @pytest.mark.parametrize('hasdocument', [True, False])
     def test_documenturl_and_detailsurl_follow_hasdocument(
@@ -1062,7 +1069,8 @@ class TestSchemaGenerator:
             (tmp_path / name).write_text(json.dumps(document), encoding='utf-8')
 
         schema = self.generate_schema(tmp_path / 'model.json', 'json-structure', tools_dir)
-        assert set(schema['properties']) == {'localgroups', 'sharedgroups', 'othergroups'}
+        collections = {name for name in schema['properties'] if name.endswith('groups')}
+        assert collections == {'localgroups', 'sharedgroups', 'othergroups'}
         shared = schema['definitions']['Sharedgroups']['Sharedgroup']['properties']
         assert shared['first']['type'] == 'string'
         assert shared['label']['type'] == 'boolean'
@@ -1290,6 +1298,105 @@ class TestSchemaGenerator:
         assert named['properties']['label'] == {'type': 'string'}
         assert named['required'] == ['label']
         assert named['additionalProperties'] == {'type': 'string', 'enum': ['one', 'two']}
+
+    @pytest.mark.parametrize('attributes, expected_wildcard', (
+        ({'tenant': {'type': 'string', 'required': True}, '*': {'type': 'any'}}, True),
+        ({'*': {'type': 'string', 'enum': ['one', 'two']}},
+         {'type': 'string', 'enum': ['one', 'two']}),
+    ))
+    def test_json_structure_preserves_registry_constraints(
+        self, tools_dir, tmp_path, attributes, expected_wildcard
+    ):
+        model = {'attributes': attributes, 'groups': {'catalogs': {'singular': 'catalog'}}}
+        model_path = tmp_path / 'model.json'
+        model_path.write_text(json.dumps(model), encoding='utf-8')
+        document = self.generate_schema(model_path, 'json-structure', tools_dir)
+        assert document.get('required', []) == (['tenant'] if 'tenant' in attributes else [])
+        assert document['additionalProperties'] == expected_wildcard
+        assert document['properties']['catalogs']['type'] == 'map'
+        assert document['properties']['catalogsurl']['type'] == 'uri'
+        assert document['properties']['catalogscount']['type'] == 'uint32'
+        assert document['properties']['registryid']['type'] == 'string'
+        assert document['properties']['specversion']['type'] == 'string'
+
+    @pytest.fixture
+    def metadata_model(self, tmp_path):
+        model_path = tmp_path / 'model.json'
+        model_path.write_text(json.dumps({'groups': {
+            'catalogs': {'singular': 'catalog', 'resources': {'entries': {
+                'singular': 'entry', 'hasdocument': False, 'attributes': {
+                    'identity': {'type': 'uriabsolute'},
+                    'title': {'type': 'string', 'required': True},
+                },
+            }}},
+            'mirrors': {'singular': 'mirror', 'ximportresources': ['/catalogs/entries']},
+        }}), encoding='utf-8')
+        return model_path
+
+    def test_avro_models_core_timestamps_and_optional_version_fields(
+        self, tools_dir, metadata_model
+    ):
+        document = self.generate_schema(metadata_model, 'avro-schema', tools_dir)
+        avro.schema.parse(json.dumps(document))
+        root = {field['name']: field for field in document['fields']}
+        assert {'registryid', 'specversion', 'catalogsurl', 'catalogscount'} <= root.keys()
+        group = {field['name']: field for field in root['catalogs']['type']['values']['fields']}
+        resource = {
+            field['name']: field for field in group['entries']['type']['values']['fields']
+        }
+        version = {
+            field['name']: field for field in resource['versions']['type'][1]['values']['fields']
+        }
+        for fields in (root, group, resource, version):
+            for name in ('createdat', 'modifiedat'):
+                assert {'type': 'long', 'logicalType': 'timestamp-millis'} in fields[name]['type']
+        assert version['identity']['type'] == ['null', 'string']
+        assert version['identity']['default'] is None
+        assert version['title']['type'] == 'string'
+
+    def test_openapi_metadata_only_writes_and_nullable_absolute_uri(
+        self, tools_dir, metadata_model
+    ):
+        api = self.generate_schema(metadata_model, 'openapi', tools_dir)
+        validate_spec(api)
+        json_schema = self.generate_schema(metadata_model, 'json-schema', tools_dir)
+        structure = self.generate_schema(metadata_model, 'json-structure', tools_dir)
+        identity = structure['definitions']['Catalogs']['EntryVersion']['properties']['identity']
+        assert identity['type'] == 'uri'
+        assert 'JSONStructureValidation' in structure['$uses']
+        assert not re.search(identity['pattern'], 'urn:asset:1#fragment')
+        assert re.search(identity['pattern'], 'urn:asset:1')
+        identity = json_schema['definitions']['catalog-schema']['entryVersion']['properties']['identity']
+        jsonschema.Draft7Validator(identity).validate('urn:asset:1')
+        assert not jsonschema.Draft7Validator(identity).is_valid('urn:asset:1#fragment')
+
+        for group in ('catalogs', 'mirrors'):
+            resource = f'/{group}/{{groupid}}/entries/{{resourceid}}'
+            for suffix, role in (('', 'entry'), ('/versions/{versionid}', 'entryVersion')):
+                path = api['paths'][resource + suffix]
+                for method, input_kind in (('put', 'WriteInput'), ('patch', 'PatchInput')):
+                    operation = path[method]
+                    parameters = [
+                        resolve_pointer(api, field['$ref'][1:]) if '$ref' in field else field
+                        for field in path['parameters'] + operation.get('parameters', [])
+                    ]
+                    names = {parameter['name'] for parameter in parameters}
+                    assert 'doc' in names and 'meta' not in names
+                    assert operation['responses']['200']['content']['application/json']['schema'] == {
+                        '$ref': f'#/components/schemas/{role}'
+                    }
+                    content = operation['requestBody']['content']
+                    assert set(content) == {'application/json'}
+                    request = content['application/json']['schema']
+                    assert request['$ref'] == f'#/components/schemas/{role}{input_kind}'
+                    validator = OAS30WriteValidator({**request, 'components': api['components']})
+                    validator.validate({'title': 'Asset', 'identity': None})
+                    assert not validator.is_valid({'title': 'Asset', 'identity': 'asset/1'})
+                    assert not validator.is_valid({'title': 'Asset', 'identity': 'urn:asset:1#part'})
+            post = api['paths'][resource]['post']
+            assert post['responses']['200']['content']['application/json']['schema'] == {
+                '$ref': '#/components/schemas/entryVersion'
+            }
 
     def test_openapi_registry_and_meta_distinguish_writes_from_responses(self, tools_dir, tmp_path):
         required = {'type': 'string', 'required': True}
