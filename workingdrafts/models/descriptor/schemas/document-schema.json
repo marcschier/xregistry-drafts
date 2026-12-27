@@ -178,6 +178,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
@@ -364,6 +365,7 @@
             "format": "uri",
             "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:",
             "not": {
+              "type": "string",
               "pattern": "[#\\s]"
             },
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"

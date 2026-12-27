@@ -2,11 +2,83 @@
   "$schema": "https://json-structure.org/meta/extended/v0/#",
   "$id": "https://xregistry.io/workingdrafts/models/descriptor/schemas/document-schema.struct.json",
   "$uses": [
-    "JSONStructureAlternateNames"
+    "JSONStructureAlternateNames",
+    "JSONStructureValidation"
   ],
   "name": "DescriptorRegistryDocument",
   "type": "object",
   "properties": {
+    "name": {
+      "type": "string",
+      "description": "Name of the object"
+    },
+    "epoch": {
+      "type": "uint32",
+      "description": "Optimistic concurrency update counter"
+    },
+    "self": {
+      "type": "uri",
+      "description": "URL of the object"
+    },
+    "xid": {
+      "type": "uri",
+      "description": "XID of the object"
+    },
+    "description": {
+      "type": "string",
+      "description": "Description of the object"
+    },
+    "documentation": {
+      "type": "uri",
+      "description": "Documentation URL"
+    },
+    "labels": {
+      "type": "map",
+      "values": {
+        "type": "string"
+      }
+    },
+    "createdat": {
+      "type": "datetime",
+      "description": "Creation time"
+    },
+    "modifiedat": {
+      "type": "datetime",
+      "description": "Modification time"
+    },
+    "registryid": {
+      "type": "string"
+    },
+    "specversion": {
+      "type": "string"
+    },
+    "shortself": {
+      "type": "uri"
+    },
+    "icon": {
+      "type": "uri"
+    },
+    "capabilities": {
+      "type": "map",
+      "values": {
+        "type": "any"
+      },
+      "maxEntries": 0
+    },
+    "model": {
+      "type": "map",
+      "values": {
+        "type": "any"
+      },
+      "maxEntries": 0
+    },
+    "modelsource": {
+      "type": "map",
+      "values": {
+        "type": "any"
+      },
+      "maxEntries": 0
+    },
     "descriptorgroups": {
       "type": "map",
       "values": {
@@ -14,6 +86,12 @@
           "$ref": "#/definitions/Descriptorgroups/Descriptorgroup"
         }
       }
+    },
+    "descriptorgroupsurl": {
+      "type": "uri"
+    },
+    "descriptorgroupscount": {
+      "type": "uint32"
     }
   },
   "additionalProperties": false,
@@ -70,6 +148,7 @@
           },
           "entityid": {
             "type": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^#\\s]*$",
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
           },
           "entitytype": {
@@ -126,6 +205,7 @@
           },
           "entityid": {
             "type": "uri",
+            "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^#\\s]*$",
             "description": "Absolute fragment-free identity URI of the described entity; stable across retained Versions"
           },
           "entitytype": {
