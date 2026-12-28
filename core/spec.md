@@ -8,7 +8,7 @@
 <!-- words: href schemaregistry missingschema webpage -->
 <!-- words: bnvsba documenturl -->
 <!-- words: stringtemplate -->
-<!-- words: catalogid entryid -->
+<!-- words: catalogid -->
 <!-- words: casefolding ucd -->
 
 ## Abstract
@@ -1602,14 +1602,6 @@ of the existing entity. Then the existing entity would be deleted.
     "catalogid": "main",
     "constraints": {
       "entries.settings.color": { "enum": ["red"] }
-    },
-    "entries": {
-      "sample": {
-        "entryid": "sample",
-        "versions": {
-          "v1": { "versionid": "v1", "settings": { "color": "red" } }
-        }
-      }
     }
   }
   ```
