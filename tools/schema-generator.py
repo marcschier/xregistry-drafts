@@ -665,9 +665,10 @@ def generate_openapi(model_definition):
                 for status in ("200", "201"):
                     response = responses[status]
                     response["description"] += (
-                        " The body contains the local document bytes, or is empty "
-                        f"when xRegistry-{resource['singular']}url identifies an "
-                        "external document."
+                        " For a local document, the body contains the document bytes."
+                        " For an external document, the body MUST be empty and both "
+                        f"xRegistry-{resource['singular']}url and xRegistry-documenturl "
+                        "MUST contain the external document URI."
                     )
                     response["content"] = {
                         "application/octet-stream": binary_document,

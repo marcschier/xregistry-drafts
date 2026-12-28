@@ -1555,7 +1555,7 @@
         },
         "responses": {
           "200": {
-            "description": "The updated resource. The body contains the local document bytes, or is empty when xRegistry-schemaurl identifies an external document.",
+            "description": "The updated resource. For a local document, the body contains the document bytes. For an external document, the body MUST be empty and both xRegistry-schemaurl and xRegistry-documenturl MUST contain the external document URI.",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -1648,7 +1648,7 @@
             }
           },
           "201": {
-            "description": "The created resource. The body contains the local document bytes, or is empty when xRegistry-schemaurl identifies an external document.",
+            "description": "The created resource. For a local document, the body contains the document bytes. For an external document, the body MUST be empty and both xRegistry-schemaurl and xRegistry-documenturl MUST contain the external document URI.",
             "headers": {
               "Location": {
                 "description": "The self URL of the newly created resource.",
@@ -1852,7 +1852,7 @@
         },
         "responses": {
           "200": {
-            "description": "The updated Version. The body contains the local document bytes, or is empty when xRegistry-schemaurl identifies an external document.",
+            "description": "The updated Version. For a local document, the body contains the document bytes. For an external document, the body MUST be empty and both xRegistry-schemaurl and xRegistry-documenturl MUST contain the external document URI.",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -1936,7 +1936,7 @@
             }
           },
           "201": {
-            "description": "The created resource version. The body contains the local document bytes, or is empty when xRegistry-schemaurl identifies an external document.",
+            "description": "The created resource version. For a local document, the body contains the document bytes. For an external document, the body MUST be empty and both xRegistry-schemaurl and xRegistry-documenturl MUST contain the external document URI.",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -2495,7 +2495,7 @@
         },
         "responses": {
           "200": {
-            "description": "The updated Version. The body contains the local document bytes, or is empty when xRegistry-schemaurl identifies an external document.",
+            "description": "The updated Version. For a local document, the body contains the document bytes. For an external document, the body MUST be empty and both xRegistry-schemaurl and xRegistry-documenturl MUST contain the external document URI.",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -2577,7 +2577,7 @@
             }
           },
           "201": {
-            "description": "The created Version. The body contains the local document bytes, or is empty when xRegistry-schemaurl identifies an external document.",
+            "description": "The created Version. For a local document, the body contains the document bytes. For an external document, the body MUST be empty and both xRegistry-schemaurl and xRegistry-documenturl MUST contain the external document URI.",
             "headers": {
               "Location": {
                 "description": "The self URL of the newly created Version.",

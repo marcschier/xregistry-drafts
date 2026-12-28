@@ -552,7 +552,11 @@ class TestSchemaGenerator:
                 for status in ('200', '201'):
                     response = responses[status]
                     assert {'xRegistry-schemaurl', 'xRegistry-documenturl'} <= response['headers'].keys()
-                    assert 'empty when xRegistry-schemaurl' in response['description']
+                    assert (
+                        'For an external document, the body MUST be empty and both '
+                        'xRegistry-schemaurl and xRegistry-documenturl MUST contain '
+                        'the external document URI.'
+                    ) in response['description']
                     content = response['content']
                     assert content['application/octet-stream']['schema']['format'] == 'binary'
                     validator = jsonschema.Draft7Validator(content['application/json']['schema'])
