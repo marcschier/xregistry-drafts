@@ -1208,8 +1208,13 @@ The custom `application-properties`, `message-annotations`,
 text templates and `uritemplate` for URI templates. Both produce AMQP
 string values; the declaration type controls template expansion.
 
-These maps also support `uri` and `url` for literal values. When present,
-the `value` MUST conform to its declared [Core type](../core/spec.md#data-types).
+In each of these four maps, property names MUST be unique strings and MUST
+follow the native naming rules of the corresponding AMQP section. Property
+values MAY be of any type permitted for that section.
+
+These maps also support `uri` and `url` for literal values.
+A non-null `value` MUST conform to its declared
+[Core type](../core/spec.md#data-types).
 For example, `urn:example:asset:pump` can be declared as `uri` but not `url`,
 while `https://example.com/assets/pump` can be declared as either. Neither type
 expands placeholders or changes the AMQP string encoding. A generated schema
@@ -1297,11 +1302,8 @@ The `application-properties` property is a map that contains the custom
 properties of the AMQP 1.0 [Application Properties][AMQP 1.0 Application
 Properties] section.
 
-The names of the properties MUST be of type `string` and MUST be unique within
-the scope of the map. The property names are native AMQP strings. The values
-of the properties MAY be of any permitted type. In an `application-properties`
-declaration, `value` MAY be literal `null`, regardless of the declaration's
-type for non-null values.
+In an `application-properties` declaration, `value` MAY be literal `null`,
+regardless of the declaration's type for non-null values.
 
 For example, the following `application-properties` map contains a property
 constrained to literal null and a property without a value constraint:
@@ -1319,21 +1321,11 @@ The `message-annotations` property is a map that contains the custom
 properties of the AMQP 1.0 [Message Annotations][AMQP 1.0 Message Annotations]
 section.
 
-The names of the properties MUST be of type `string` and MUST be unique within
-the scope of the map. The keys are native AMQP annotation names and MUST
-meet the rules of the AMQP message-annotations section. The values of the
-properties MAY be of any permitted type.
-
 ##### `delivery-annotations` (AMQP 1.0)
 
 The `delivery-annotations` property is a map that contains the custom
 properties of the AMQP 1.0
 [Delivery Annotations][AMQP 1.0 Delivery Annotations] section.
-
-The names of the properties MUST be of type `string` and MUST be unique within
-the scope of the map. The keys are native AMQP annotation names and MUST
-meet the rules of the AMQP delivery-annotations section. The values of the
-properties MAY be of any permitted type.
 
 ###### `header` (AMQP 1.0)
 
@@ -1353,11 +1345,6 @@ following properties are defined, with type constraints:
 
 The `footer` property is a map that contains the custom properties of the AMQP
 1.0 [Message Footer][AMQP 1.0 Message Footer] section.
-
-The names of the properties MUST be of type `string` and MUST be unique within
-the scope of the map. The keys are native AMQP footer names and MUST meet
-the rules of the AMQP footer section. The values of the properties MAY be
-of any permitted type.
 
 ##### "MQTT/3.1.1" and "MQTT/5.0" protocols
 
