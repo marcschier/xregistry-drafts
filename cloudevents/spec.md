@@ -349,9 +349,9 @@ other scenarios:
 
 The example's `dataschemauri` uses a path relative to the Registry root to
 identify the Schema Version. Its `#Metrics` fragment selects the Protobuf
-`message` declaration within that Version, as defined by the
-[Protobuf reference rule](../schema/spec.md#434-protobuf-schema). The fragment
-is interpreted by the client and is not sent to the server.
+message declaration and is interpreted by the client, not sent to the server.
+See [Protobuf Schema](../schema/spec.md#434-protobuf-schema) for the selector
+rules.
 
 If we assume the message definitions and schemas to reside at an API endpoint,
 an endpoint definition might just reference the associated message definition
