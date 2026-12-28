@@ -609,21 +609,19 @@ the core xRegistry Resource
   references until a message has no base or the next base is unavailable.
   If the chain is circular, the client MUST stop; the chain is invalid,
   not unavailable.
-  If a reference identifies a cross-referenced Resource, the client MUST
-  use the definition exposed under the Core
-  [cross-reference rules](../core/spec.md#cross-referencing-resources). If
-  that Resource exposes only `xref` and ID-like attributes, the base is
-  unavailable; the client MUST NOT follow additional `xref` links to
-  obtain a definition.
 
-  If a base is unavailable because the reference is dangling, the external
-  Registry cannot be reached, or the client lacks permission, the client
-  MUST mark the local materialization result incomplete and MUST NOT
-  generate an error solely because the base is unavailable. The result is
-  complete only when the client reaches a message with no `basemessage`
-  reference. This status is local to the client and is not a Registry
-  attribute. Resolution of absolute URIs is a client responsibility; the
-  server does not have to fetch or cache an external definition.
+  A base is unavailable if the reference is dangling, the external Registry
+  cannot be reached, or the client lacks permission. If a Resource exposes
+  only `xref` and ID-like attributes under the
+  [Core cross-reference rules](../core/spec.md#cross-referencing-resources),
+  the base is also unavailable.
+
+  If a base is unavailable, the client MUST mark the local materialization
+  result incomplete and MUST NOT generate an error for that reason alone.
+  The result is complete only when the client reaches a message with no
+  `basemessage` reference. This status is local to the client and is not a
+  Registry attribute. Resolution of absolute URIs is a client responsibility;
+  the server does not have to fetch or cache an external definition.
 
   The client MUST start with the farthest available definition and apply
   each derived definition in order toward the requested message. The merge
