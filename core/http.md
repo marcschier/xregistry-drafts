@@ -2280,7 +2280,6 @@ Content-Type: application/json; charset=utf-8
 ```yaml
 HTTP/1.1 200 OK
 Content-Type: application/json; charset=utf-8
-Content-Location: https://example.com/schemagroups/blobservice/schemas/blobcreated/versions/1$details
 
 {
   "schemaid": "blobcreated",
