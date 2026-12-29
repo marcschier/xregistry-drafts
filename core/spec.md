@@ -845,15 +845,11 @@ to be met while maintaining the interoperability goals of the specification.
 Implementations are encouraged to contact the xRegistry community if it is
 unclear if certain customizations would violate the specification.
 
-Implementations MAY (but are NOT REQUIRED) to validate cross-entity
-constraints that might be violated due to changes in a referenced entity.
-For example, [Endpoint's `envelope`](../endpoint/spec.md#envelope) attribute
-mandates that all Messages in that Endpoint use that same `envelope` value.
-One of those Messages might have a `basemessage` value that points to a
-Message that breaks that rule. For a variety of reasons (e.g. authorization
-constraints), server implementations might not be able to verify this
-constraint. Likewise, the same situation might occur via the use of `xref`.
-Clients need to be aware of these possibilities.
+When a request changes a referenced entity, the server MUST enforce all
+applicable constraints across the Registry, even if the client cannot
+access the referencing entity. For example, a change to the target of an
+`xref` MUST satisfy the [Group constraints](model.md#groupsstringconstraints)
+of each Group that references it.
 
 ### Attributes and Extensions
 

@@ -641,13 +641,15 @@ Inclusion of a Resource in a Group instance via the
 [`meta.xref`](./spec.md#cross-referencing-resources) mechanism introduces
 some special considerations. The following describes how the aspects of
 a constraint are applied to such xref'd Resources:
-- The `enum` and `equals` constraints, if specified, MUST be adhered to by the
-  Resource. Note that this includes changes to the Resource in its original
-  location that would then violate any of the Groups' constraints that xref
-  that Resource.
 - When a request sets `meta.xref` or changes its target, the server MUST
-  check the `enum` and `equals` constraints against the accessible target
-  Versions. The rules for dangling references still apply.
+  check the source Group's `enum` and `equals` constraints against all
+  Versions of the target Resource. The rules for dangling references still
+  apply.
+- When a request creates or updates the target Resource or any of its
+  Versions, the server MUST check the `enum` and `equals` constraints of
+  every Group that references the target, even if the client cannot access
+  the source Resource. A violation MUST cause the request to fail with
+  [constraint_failure](./spec.md#constraint_failure).
 - The `default` values specified MUST NOT be applied to the Resource since
   its presence in the Group is just a "reference" (or "read-only"). Write
   operations on the Resource need to be done in its original location.
