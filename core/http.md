@@ -372,14 +372,16 @@ following exceptions:
   newly created entity, the HTTP status MUST be `201 Created`, and it MUST
   include an HTTP `Location` header with a URL to the newly created entity.
   Note that this URL MUST be the same as the `self` attribute of that entity.
+- In the `PUT` or `PATCH` cases directed at a single Resource or Version, if
+  the operation allows only one Version as input and creates a new Version,
+  the response MUST include `Content-Location` with that Version's `self`
+  URL. This applies to a `PUT` to a specific Version or to a Resource's
+  domain-specific document.
 - If the request targets a collection or the operation allows the client
   to supply multiple entities, the response MUST NOT include
   `Content-Location`, even if the client supplies only one. This includes
   `POST` to the `versions` collection and `PUT` or `PATCH` to Resource
   metadata, which can include the `versions` collection.
-- If a `PUT` or `PATCH` directed at a Version, or a `PUT` directed at a
-  Resource's domain-specific document, creates a Version, the response
-  MUST include `Content-Location` with the new Version's `self` URL.
 - The responses MUST NOT include any inlineable attributes (such as
   `<RESOURCE>`, `<RESOURCE>base64` or nested objects/collections) unless
   requested.
