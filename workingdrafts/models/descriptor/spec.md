@@ -3,7 +3,7 @@
 <!-- words: descriptorgroup descriptorgroups descriptorgroupid -->
 <!-- words: descriptorgroupsurl descriptorgroupscount descriptorid -->
 <!-- words: descriptorsurl descriptorscount entityid entitytype -->
-<!-- words: describedby matchversions modelversion uriabsolute -->
+<!-- words: describedby matchversions modelversion uriabsolute servicekind -->
 <!-- words: thingdescription thingdescriptiongroups thingdescriptions -->
 <!-- words: usdasset usdassetgroups usdassets opcua -->
 <!-- words: opcuapublisherid opcuadatasetwriterid opcuadatasetwritername -->
@@ -215,8 +215,14 @@ The Resource type's [Version attributes][Version attributes] include
 [`*`][Core wildcard] of type `any` for otherwise undefined extension
 properties, for example `"age": 18`. [Core's attribute rules][Core attributes]
 and [extension rules][Core extensions] apply. A top-level extension name
-cannot contain a dot or conflict with a reserved attribute name. For an
-attribute without a default, `null` and absence denote the same lack of a
+cannot contain a dot or conflict with a reserved attribute name.
+
+When choosing a name for a producer-defined Descriptor property, the
+Publisher SHOULD use a prefix that identifies the organization defining
+the property, for example `acme_` in `acme_servicekind`. The complete name
+has to satisfy Core's attribute rules.
+
+For an attribute without a default, `null` and absence denote the same lack of a
 value. The Registry can declare a concrete type for a property without
 changing the shape defined by its extension. That extension defines the
 meaning and validity of nested values.
