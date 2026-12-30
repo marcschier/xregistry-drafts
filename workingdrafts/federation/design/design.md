@@ -1,7 +1,7 @@
 # xRegistry Federation design
 
 <!-- words: base64 bytestring contenttype filetype nodeid -->
-<!-- words: federationdeployment xid xids -->
+<!-- words: federationdeployment federationdeploymenttype xid xids -->
 <!-- words: createresource failover inspectstage inspecttarget matchversions -->
 <!-- words: namespace reserialization workflow -->
 <!-- words: py sequencediagram standalone weburl xregurl -->
@@ -921,12 +921,16 @@ changing incarnation.
 #### OPC UA
 
 The [OPC UA profile](../../bindings/opcua.md#107-downstream-deployment) uses
-Methods on the selected Registry's `Deployment` component. It carries a
-chunk as a native `ByteString`. A `Good` Call status means the call reached
-the deployment operation, not that the operation succeeded. The client
-also checks the operation status and result. The Session authenticates
-the user, but the stage belongs to that principal rather than to one
-Session. This lets the same principal reconnect and resume a stage.
+the Methods that OPC 30460-5 defines on `FederationDeploymentType`. The
+sender calls them on the selected Registry's `Deployment` component and
+sends each chunk as a native `ByteString`. A `Good` Call status means the
+call reached the deployment operation, not that the operation succeeded.
+The sender also checks the operation status and result. Before committing,
+the receiver checks that the encoded success result fits. A size rejection
+therefore leaves the Version unchanged and doesn't consume the stage.
+The stage belongs to the authenticated principal, not to one Session.
+After reconnecting, the same principal can resume a live stage if the
+Registry, binding context and grant generation still match.
 Ordinary FileType `Close` can't compare the deployment token at commit.
 `CreateResource` with a file handle creates the entities before the file
 closes, so that sequence can't provide the atomic deployment write.

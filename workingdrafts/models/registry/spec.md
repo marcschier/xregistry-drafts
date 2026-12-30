@@ -845,8 +845,8 @@ discovery, including
 
 OPC 30460-1 RC2 is an unpublished companion draft. The
 [informative OPC UA binding][OPC UA scope] summarizes its mapping.
-[Section 10.7][OPC UA deployment] separately proposes `opcua-deploy/1` for
-implementations claiming that OPTIONAL [Federation profile][Deployment].
+[Section 10.7][OPC UA deployment] summarizes the OPC 30460-5 deployment
+mapping for the OPTIONAL [Federation profile][Deployment] `opcua-deploy/1`.
 This domain does not define a Cloud Library bridge, NodeSet export domain,
 or additional OPC UA Services.
 

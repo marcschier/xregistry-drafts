@@ -8,7 +8,7 @@
 <!-- words: snapshotreadrequestdatatype snapshotreadresultdatatype snapshotcloseresultdatatype -->
 
 <!-- words: bytestrings compatibilityvalidated firstregistry formatvalidated identifiertype methodid modellingrules namespaces namespaceversion objectid qualifiedname readme referencetype reserializing standalone -->
-<!-- words: baseobjecttype federationdeploymenttype getlimits inspectstage inspecttarget nextoffset stageid targetxid -->
+<!-- words: baseobjecttype federationdeploymenttype getlimits inspectstage inspecttarget nextoffset registryfederation stageid targetxid -->
 
 <!-- words: xregistry addressspace browsename browsenames browsepath -->
 <!-- words: browsepaths nodeid nodeids nodeclass typedefinition opc ua -->
@@ -98,12 +98,12 @@ Version 1.0.0 Release Candidate 2 (RC2), an unpublished draft.
 [§9.2](#92-event-field-mapping) describes the proposed `TxId` amendment.
 Neither draft status constitutes OPC Foundation publication or endorsement.
 The public text describes the mapping and federation behavior. Implementing
-the exact companion node model and Method signatures also requires access
+the exact OPC 30460-1 node model and Method signatures also requires access
 to the unpublished RC2 companion draft and its NodeSet.
 The [profile guide](#12-opc-30460-1-profiles-informative) summarizes the
 governing OPC 30460-1 profiles.
-[Section 10](#10-federation) describes federation mappings and identifies the
-proposed downstream deployment profile.
+[Section 10](#10-federation) describes federation reads and summarizes the
+OPC 30460-5 mapping for OPTIONAL downstream deployment.
 
 ## Table of Contents
 
@@ -181,9 +181,10 @@ proposed downstream deployment profile.
 
 This informative guide summarizes the unpublished OPC 30460-1 RC2 mapping
 and distinguishes it from the xRegistry editions in [§2](#2-normative-references).
-It does not add OPC UA conformance requirements. The separate proposed
+It does not add OPC UA conformance requirements. The
 [deployment mapping](#107-downstream-deployment) applies only to implementations
 claiming the OPTIONAL `opcua-deploy/1` profile under xRegistry Federation.
+That profile uses the deployment model of OPC 30460-5.
 
 A Client browses the Server's AddressSpace to
 find nodes that represent Registries, Groups, Resources and Versions. It
@@ -280,8 +281,12 @@ capabilities. Support for native reads establishes neither.
   `12dea9a3debc292d8cfb3ba8cfa332d6fb1b7b65` and profile definitions blob
   `89d7bb535ca160e2ba5566bc79a68dde1276873a`, with NodeSet blob
   `8076be8a1980144f7e7cea2c713c7cd55156293e`.
+- OPC 30460-5, *xRegistry Part 5: Registry of Registries and Federation*,
+  Version 0.1.0 Draft, 2026-12-08 (unpublished). Sections 9 and 10.9
+  define the deployment mapping and `FederationDeploymentType`.
 - [xRegistry Federation](../federation/spec.md) — common read resolution,
-  advertisements, selectors, identity and resolver errors.
+  advertisements, selectors, identity, resolver errors and the shared
+  downstream deployment operations.
 - [xRegistry Publication](../publication/spec.md) — OPTIONAL
   retained-publication behavior used by §10.4.
 - [OPC 10000-3, v1.05.06](https://reference.opcfoundation.org/specs/OPC-10000-3/v1.05.06/) —
@@ -307,8 +312,8 @@ to a later Part 1 model, not to the pinned RC2 model.
 The Method and field summaries in this draft do not replace
 the exact native signatures, type and encoding identifiers, or profiles in
 OPC 30460-1.
-The [downstream deployment proposal](#107-downstream-deployment)
-describes a separate Method and argument mapping.
+For [downstream deployment](#107-downstream-deployment), xRegistry Federation
+defines the shared operations and OPC 30460-5 defines their OPC UA mapping.
 Section 9.1 records the draft's mapping of canonical `deprecated` events from
 xRegistry Events to distinct OPC UA state-transition EventTypes. See the
 [xRegistry primer, `v1.0-rc4`](https://github.com/xregistry/spec/blob/v1.0-rc4/core/primer.md)
@@ -2915,9 +2920,8 @@ The [common federation contract][federation] uses this binding's addressing
 and read operations for native federation, without an HTTP facade. OPC
 30460-1 defines `OriginRegistry`, `ExternalReference` and
 `ResourceUrl` Properties as inputs. The following clauses describe their use
-in Federation reads. The
-[downstream deployment proposal](#107-downstream-deployment) describes a
-separate set of Methods.
+in Federation reads. For [downstream deployment](#107-downstream-deployment),
+the sender calls the `FederationDeploymentType` Methods defined by OPC 30460-5.
 
 ### 10.1. Advertisement and Registry selection
 
@@ -3388,34 +3392,43 @@ authoritative remote state.
 
 ### 10.7. Downstream deployment
 
-`opcua-deploy/1` is an OPTIONAL profile proposed by these drafts for
+`opcua-deploy/1` is an OPTIONAL profile for
 [Federation downstream deployment](../federation/spec.md#downstream-deployment).
-An implementation claiming this profile MUST follow the Method, argument,
-size and status mappings in this section. These mappings do not apply
-to other implementations. The profile uses Federation's
+Federation defines the
 [deployment authority and discovery](../federation/spec.md#deployment-authority-and-discovery),
-[operations](../federation/spec.md#deployment-operations) and
-[shared data](../federation/spec.md#deployment-operation-data).
-This profile does not add a Method or standard NodeId to OPC 30460-1 RC2.
+[operations](../federation/spec.md#deployment-operations),
+[shared data](../federation/spec.md#deployment-operation-data) and
+[recovery rules](../federation/spec.md#recovery-and-synchronization).
+An implementation claiming this profile MUST follow the OPC UA mapping
+defined by OPC 30460-5, Sections 9 and 10.9, and summarized here. The
+profile adds no Method or standard NodeId to OPC 30460-1 RC2.
 
-The configured Registry Object has a `Deployment` component with qualified
-BrowseName `Deployment` in `urn:xregistry:federation:deployment:v1`.
-The component has type
-`FederationDeploymentType`, a subtype of `BaseObjectType` in that
-namespace. A receiver claiming the profile MUST expose the component and
-all seven Methods. The sender resolves the independently configured Registry
-root and qualified component BrowseName and confirms the profile and limits
-through `GetLimits`. Read discovery does not authorize deployment.
+A receiver claiming the profile MUST expose a `Deployment` component on the
+configured Registry Object. The component MUST be of type
+`FederationDeploymentType` or a subtype and expose all seven Methods below.
+The BrowseNames of the component and its Methods use the provisional
+OPC 30460-5 namespace `http://opcfoundation.org/UA/RegistryFederation/`.
+This namespace replaces the one in earlier drafts of this binding. The
+profile identifier alone does not identify the component.
 
-Every call in the proposal uses a `SignAndEncrypt` SecureChannel. The sender
-verifies the Server application identity. The receiver authenticates
+The sender authenticates the Server application and selects the Registry
+root configured independently of read discovery. Before calling any
+deployment Method, the sender MUST resolve the namespace URI to its index
+in the authenticated destination's `NamespaceArray`, use the qualified
+BrowseNames to locate the component and its Methods, and verify the
+component's type. The sender confirms the profile and limits through
+`GetLimits`. Read discovery does not authorize deployment.
+
+The receiver MUST accept deployment calls only over a SecureChannel with
+`MessageSecurityMode` `SignAndEncrypt`. The receiver authenticates
 the Session's user identity, maps it to the grant, and authorizes each
-operation. The receiver binds stages and tokens to the Registry, binding
-context, principal and grant generation, not the Session ID.
+operation. The receiver binds each pending upload (stage) and precondition
+token to the Registry, binding context, principal and grant generation,
+not the Session ID.
 Reconnecting with another principal does not transfer stage ownership.
 
-The following table defines the input arguments in order. Methods use the
-deployment namespace and are components of the `Deployment` Object.
+The following table maps each Federation operation to a Method on the
+`Deployment` Object. It lists the input arguments in OPC 30460-5 order.
 
 | Operation | Method and input arguments |
 | --- | --- |
@@ -3446,38 +3459,61 @@ The receiver reports `stale_precondition` for a correctly bound token
 that expired or whose guarded state changed, before validating against a
 changed model.
 
-The output arguments in order are `StatusCode: StatusCode` and
-`Result: String`. The receiver MUST enforce `maxControlBytes` separately
-for each direction of each Method, including `GetLimits` and error results:
+Each Method has two output arguments, `StatusCode: StatusCode` and
+`Result: String`, in that order. The sender checks the `Call` status for
+the Method invocation separately from the operation `StatusCode`:
 
-- Request: the sum of the [OPC UA Binary][ua-binary] sizes of the declared
-  input argument values except `Append.Chunk`. `GetLimits` has zero input
-  bytes. The receiver checks the raw bytes of `Append.Chunk` separately
-  against `maxChunkBytes`.
-- Response: the sum of the encoded operation `StatusCode` and `Result`
-  values, including the String length and the UTF-8 bytes of its JSON.
+- A `Bad` invocation status gives no output arguments.
+- If a well-typed invocation reaches the operation and the receiver can
+  return a conforming result within the limits below, the invocation status
+  is `Good` and the receiver returns both outputs. On success, the operation
+  `StatusCode` is `Good` and `Result` contains the corresponding
+  [JSON result](../federation/spec.md#deployment-operation-data). On
+  operation failure, the invocation status is still `Good`. The operation
+  `StatusCode` is the `Bad` status in the table below and `Result` contains
+  a JSON object with one `error` member carrying the
+  [Federation error](../federation/spec.md#deployment-errors).
 
-The count includes [array lengths][ua-arrays] and element encodings but
-excludes `Call` and Service framing. Negotiated UA limits also apply.
-The receiver reports `limit_exceeded` for a control size violation
-when it can return that error. It MUST NOT send an oversized result.
-If even a conforming failure result does not fit, the receiver reports
-a Service or Call failure without usable outputs.
+The receiver MUST enforce `maxControlBytes` separately for the request and
+response of every Method, including `GetLimits` and error results. It counts
+the [OPC UA Binary][ua-binary] sizes of the argument values, including
+String lengths, [array lengths][ua-arrays] and element encodings, but
+excluding `Call` and Service framing. Negotiated UA limits also apply.
 
-If a well-typed Call reaches the deployment operation
-and the receiver can deliver a conforming result within the applicable
-limits, the receiver returns a Good Call status with both outputs.
-The operation `StatusCode` is `Good` on success or the applicable status
-below. On success, `Result` contains the corresponding JSON object from
-the [shared operation data](../federation/spec.md#deployment-operation-data).
-On error, it contains a JSON object with one `error` member carrying the
-[shared error data](../federation/spec.md#deployment-errors). The sender
-verifies both statuses and the result shape. A service-level rejection,
-timeout, lost Session, or failure to deliver both conforming outputs does
-not supply a usable operation result. If the sender dispatched `commit`
-and does not receive a usable result, it MUST follow Federation
-[commit recovery](../federation/spec.md#recovery-and-synchronization).
-The sender does not infer rollback from the missing result.
+- Request: the sum of the sizes of all input values except `Append.Chunk`.
+  `GetLimits` has zero input bytes. The receiver checks the raw bytes of
+  `Append.Chunk` separately against `maxChunkBytes`.
+- Response: eight bytes plus the UTF-8 bytes of the JSON in `Result`.
+  The operation `StatusCode` and the String length each take four bytes.
+
+Before making the [Core write](../federation/spec.md#conditional-commit)
+durable and consuming the stage, the receiver MUST verify that the encoded
+`Commit` success result fits `maxControlBytes` and the negotiated UA limits.
+If it does not fit, the receiver MUST reject that execution without
+changing Core or consuming the stage.
+
+The receiver MUST NOT send an oversized result. If a request or result
+exceeds the applicable size limit, the receiver returns `limit_exceeded`
+with operation status `Bad_EncodingLimitsExceeded` if the error result
+fits. If it does not fit, the invocation fails with a `Bad` status and
+no output arguments.
+
+If the receiver cannot establish whether `Commit` took effect, it MUST NOT
+report a definitive operation error. The invocation fails without usable
+outputs.
+
+The sender checks both statuses and the shape of `Result`. A Service
+failure, failed invocation, timeout, lost Session or missing or malformed
+output leaves the sender without a usable operation result. If the sender
+dispatched `Commit` and receives no usable result, the outcome is
+indeterminate. The sender MUST NOT assume rollback, blindly repeat the
+call or change bindings. Before another commit attempt, the sender MUST
+follow the Federation
+[recovery rules](../federation/spec.md#recovery-and-synchronization):
+
+1. Obtain an authorized `Abort` result for the exact stage in the original
+   commit's Registry, binding context, principal, grant generation and target.
+2. Call `InspectTarget` for that exact target.
 
 | Code | OPC UA operation status |
 | --- | --- |
@@ -3490,6 +3526,13 @@ The sender does not infer rollback from the missing result.
 | `unsupported_operation` | `Bad_NotSupported` |
 | `integrity_error`, `validation_error` | `Bad_InvalidArgument` |
 | `limit_exceeded` | `Bad_EncodingLimitsExceeded` for size; `Bad_ResourceUnavailable` for quota |
+
+The sender uses `Result.error.code` to distinguish errors with the same
+status. For example, `Bad_ResourceUnavailable` can indicate a quota
+violation (`limit_exceeded`). For an otherwise valid and authorized
+`InspectTarget` request, if the receiver cannot establish the target state
+and no more specific error applies, it reports the same status with
+`unavailable`. An unknown state does not establish absence.
 
 For example, the sender is authorized for live stage `upload-2`, which
 expects offset zero and permits a two-byte chunk. The Call

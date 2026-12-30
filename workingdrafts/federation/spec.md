@@ -4,7 +4,7 @@
 <!-- words: py sequencediagram -->
 <!-- words: assetid selectedxid -->
 <!-- words: usda -->
-<!-- words: contenttype federationdeployment https mqtt opcua staging uint -->
+<!-- words: contenttype federationdeployment federationdeploymenttype https mqtt opcua staging uint -->
 <!-- words: inspectstage inspecttarget matchversions retryable workflow -->
 <!-- words: comparisonunavailable coreerror maxchunkbytes maxcontrolbytes maxdocumentbytes -->
 <!-- words: maxpreconditionageseconds maxstagebytes maxstages nextoffset readablefields -->
@@ -100,7 +100,7 @@ Native bindings do not require an HTTP facade.
 
 An authorized sender can explicitly [deploy](#downstream-deployment) selected
 content to one destination over HTTPS, MQTT, or the OPTIONAL OPC UA
-deployment profile defined by these drafts. Deployment does not
+deployment profile mapped by OPC 30460-5. Deployment does not
 perform bidirectional synchronization, automatic propagation, replication,
 or write-through. This specification does not define global entity
 identifiers, arbitrary merge precedence, or discovery of dependencies inside
@@ -1451,19 +1451,19 @@ Each deployment profile maps the same operations to its transport:
 | Profile | Binding |
 | --- | --- |
 | `https-deploy/1` | [HTTPS](../bindings/http-federation.md#downstream-deployment) |
-| `opcua-deploy/1` | [Proposed OPC UA Method mapping](../bindings/opcua.md#107-downstream-deployment) |
+| `opcua-deploy/1` | [OPC UA](../bindings/opcua.md#107-downstream-deployment), using the OPC 30460-5 deployment model |
 | `xreg-deploy/1` | [MQTT](../bindings/mqtt.md#downstream-deployment) |
 
 A deployment sender or receiver MUST identify each profile it implements.
 For each profile it implements, a deployment sender or receiver MUST follow
 the profile's security, operation, and recovery rules that apply to its role.
-For implementations claiming `opcua-deploy/1`, this specification adopts
-the proposed encoding in
+For the OPTIONAL `opcua-deploy/1` profile, this specification defines the
+shared deployment operations and their semantics. OPC 30460-5 defines the
+OPC UA mapping, including `FederationDeploymentType` and its Methods.
 [OPC UA Section 10.7](../bindings/opcua.md#107-downstream-deployment)
-for that OPTIONAL profile only. The
-[informative OPC UA binding](../bindings/opcua.md#1-scope)
-summarizes the unpublished OPC 30460-1 RC2 companion draft. The deployment
-Methods are not part of RC2.
+summarizes that mapping. The deployment Methods are not part of the
+unpublished OPC 30460-1 RC2 draft summarized by the
+[informative OPC UA binding](../bindings/opcua.md#1-scope).
 
 Read support, ordinary Core writes, and Publication writes do not establish
 deployment support. Deployment support does not imply support for all read
@@ -1705,6 +1705,12 @@ the bytes counted by each profile:
 | [HTTPS](../bindings/http-federation.md#downstream-deployment) | UTF-8 JSON body, excluding HTTP framing and raw `append` bytes. | UTF-8 JSON body, excluding HTTP framing. |
 | [OPC UA](../bindings/opcua.md#107-downstream-deployment) | Sum of the OPC UA Binary encoded input argument values except `Append.Chunk`, excluding Call and Service framing. | Sum of the OPC UA Binary encoded `StatusCode` and `Result` argument values, excluding Call and Service framing. |
 | [MQTT](../bindings/mqtt.md#downstream-deployment) | Complete UTF-8 JSON payload, including Base64 `data`, excluding MQTT headers and properties. | Complete UTF-8 JSON payload, excluding MQTT headers and properties. |
+
+For `opcua-deploy/1`, the receiver MUST verify that the encoded `commit`
+success result fits the applicable limits before making the
+[Core write](#conditional-commit) durable and consuming the stage. If it
+does not fit, the receiver MUST leave Core unchanged for that execution
+and MUST NOT consume the stage.
 
 The receiver MUST NOT send an oversized result. If it cannot send a
 conforming error, the binding's failure rules apply. A sender that
@@ -1977,7 +1983,7 @@ in the error. It MUST NOT disclose `nextOffset` to an unauthorized caller.
 | `unsupported_operation` | The receiver or target does not support the requested operation, or `append` addresses a metadata-only stage. |
 | `integrity_error` | The staged bytes do not match the declared length or digest. |
 | `validation_error` | The proposed change does not satisfy Core or the model, including a descriptor inconsistent with `hasdocument`, or would cause eviction. |
-| `limit_exceeded` | The request exceeds a size or quota bound, including an `append` exceeding the declared document size or chunk limit. |
+| `limit_exceeded` | The request exceeds a size or quota bound, including an `append` exceeding the declared document size or chunk limit. For `opcua-deploy/1`, the encoded result would exceed the applicable size limit. |
 
 A well-formed stage ID with no live match in an otherwise valid and
 authorized `abort` request is not an `invalid_request` error. Malformed
